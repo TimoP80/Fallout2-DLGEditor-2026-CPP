@@ -1,0 +1,35 @@
+# Build output
+build/
+build-*/
+
+# Local tools
+ninja/
+ninja.zip
+
+# Backup files
+*.bak
+*.orig
+
+# IDE files
+*.user
+*.user.*
+CMakeSettings.json
+.vscode/
+.idea/
+
+# Compiled files
+*.exe
+*.dll
+*.obj
+*.o
+*.pdb
+*.ilk
+*.drc
+*.map
+
+# Stray copy of a source file
+fallout2-dialogue-editor/
+
+# OS files
+Thumbs.db
+.DS_Store
