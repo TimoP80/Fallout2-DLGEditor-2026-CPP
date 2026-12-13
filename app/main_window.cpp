@@ -3,6 +3,9 @@
 #include <QAction>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QCoreApplication>
+#include <QDesktopServices>
+#include <QDir>
 #include <QDockWidget>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -16,11 +19,14 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QProcess>
 #include <QPushButton>
+#include <QSettings>
 #include <QSignalBlocker>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QToolBar>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include "core/model/dialogue_model.h"
@@ -29,6 +35,8 @@
 #include "fallout2/fmf_import.h"
 #include "graph/scene/dialogue_scene.h"
 #include "graph/view/dialogue_view.h"
+#include "plugin/plugin_dialog.h"
+#include "plugin/plugin_manager.h"
 #include "preview/preview_window.h"
 #include "storage/project_storage.h"
 #include "validation/validator.h"
@@ -55,9 +63,14 @@ QString playerOptionLabel(const PlayerOption& option)
         break;
     }
 
-    const QString text = option.text.trimmed().isEmpty()
+    QString text = option.text.trimmed().isEmpty()
         ? QStringLiteral("(no text)")
         : option.text.simplified();
+    if (option.reaction == PlayerOption::Reaction::Good) {
+        text += QStringLiteral(" [good]");
+    } else if (option.reaction == PlayerOption::Reaction::Bad) {
+        text += QStringLiteral(" [bad]");
+    }
     return QStringLiteral("%1  %2").arg(text, target);
 }
 
@@ -68,6 +81,7 @@ MainWindow::MainWindow(QWidget* parent)
     , m_model(new DialogueModel())
     , m_storage(new ProjectStorage(this))
     , m_validator(new Validator(this))
+    , m_plugins(new PluginManager())
 {
     createActions();
     setupUI();
@@ -77,12 +91,18 @@ MainWindow::MainWindow(QWidget* parent)
 
     m_scene->setModel(m_model);
 
+    m_plugins->loadAll();
+    rebuildPluginMenu();
+
     updateWindowTitle();
     updateStatus();
     resize(1280, 820);
 }
 
-MainWindow::~MainWindow() = default;
+MainWindow::~MainWindow()
+{
+    delete m_plugins;
+}
 
 void MainWindow::setupUI()
 {
@@ -105,6 +125,7 @@ void MainWindow::createDocks()
     leftLayout->setContentsMargins(4, 4, 4, 4);
 
     m_nodeList = new QListWidget(leftWidget);
+    m_nodeList->setObjectName("nodeList");
     m_nodeList->setSelectionMode(QAbstractItemView::SingleSelection);
     leftLayout->addWidget(m_nodeList, 1);
 
@@ -163,10 +184,15 @@ void MainWindow::createDocks()
     m_optionTargetTypeCombo->addItem("Combat", int(PlayerOption::TargetType::Combat));
     m_optionTargetTypeCombo->addItem("End dialogue", int(PlayerOption::TargetType::EndDialogue));
     m_optionTargetNodeCombo = new QComboBox(rightWidget);
+    m_optionReactionCombo = new QComboBox(rightWidget);
+    m_optionReactionCombo->addItem("Good", int(PlayerOption::Reaction::Good));
+    m_optionReactionCombo->addItem("Neutral", int(PlayerOption::Reaction::Neutral));
+    m_optionReactionCombo->addItem("Bad", int(PlayerOption::Reaction::Bad));
 
     form->addRow("Option text:", m_optionTextEdit);
     form->addRow("Option goes to:", m_optionTargetTypeCombo);
     form->addRow("Target node:", m_optionTargetNodeCombo);
+    form->addRow("NPC reaction:", m_optionReactionCombo);
 
     m_rightSidebar->setWidget(rightWidget);
     m_rightSidebar->setMinimumWidth(320);
@@ -203,6 +229,7 @@ void MainWindow::createActions()
     m_saveAsAct->setShortcut(QKeySequence::SaveAs);
     m_exportMsgAct = new QAction("Fallout 2 .&msg...", this);
     m_exportSslAct = new QAction("Fallout 2 .&ssl...", this);
+    m_headersPathAct = new QAction("SSL Headers &Folder...", this);
     m_exitAct = new QAction("E&xit", this);
     m_exitAct->setShortcut(QKeySequence::Quit);
 
@@ -230,6 +257,13 @@ void MainWindow::createActions()
 
     m_aboutAct = new QAction("&About", this);
 
+    m_managePluginsAct = new QAction("&Manage Plugins...", this);
+    m_reloadPluginsAct = new QAction("&Reload Plugins", this);
+    m_openPluginFolderAct = new QAction("Open Plugin &Folder", this);
+    m_createPluginAct = new QAction("&Create Plugin...", this);
+    m_createDialogueAct = new QAction("&Dialogue Generator...", this);
+    m_aboutPluginsAct = new QAction("&About Plugins", this);
+
     m_deleteAct->setEnabled(false);
     m_duplicateAct->setEnabled(false);
     m_connectAct->setEnabled(false);
@@ -250,6 +284,8 @@ void MainWindow::createMenus()
     QMenu* exportMenu = fileMenu->addMenu("&Export");
     exportMenu->addAction(m_exportMsgAct);
     exportMenu->addAction(m_exportSslAct);
+    exportMenu->addSeparator();
+    exportMenu->addAction(m_headersPathAct);
     fileMenu->addSeparator();
     fileMenu->addAction(m_exitAct);
 
@@ -264,6 +300,16 @@ void MainWindow::createMenus()
     QMenu* dialogueMenu = menuBar()->addMenu("&Dialogue");
     dialogueMenu->addAction(m_previewAct);
     dialogueMenu->addAction(m_validateAct);
+
+    QMenu* toolsMenu = menuBar()->addMenu("&Tools");
+    toolsMenu->addAction(m_managePluginsAct);
+    m_pluginsMenu = toolsMenu->addMenu("&Plugins");
+    toolsMenu->addSeparator();
+    toolsMenu->addAction(m_createDialogueAct);
+    toolsMenu->addAction(m_createPluginAct);
+    toolsMenu->addAction(m_reloadPluginsAct);
+    toolsMenu->addAction(m_openPluginFolderAct);
+    toolsMenu->addAction(m_aboutPluginsAct);
 
     QMenu* viewMenu = menuBar()->addMenu("&View");
     viewMenu->addAction(m_zoomInAct);
@@ -317,6 +363,14 @@ void MainWindow::connectSignals()
     connect(m_saveAsAct, &QAction::triggered, this, &MainWindow::onSaveProjectAs);
     connect(m_exportMsgAct, &QAction::triggered, this, &MainWindow::onExportMsg);
     connect(m_exportSslAct, &QAction::triggered, this, &MainWindow::onExportSsl);
+    connect(m_headersPathAct, &QAction::triggered, this, &MainWindow::onSetHeadersPath);
+
+    connect(m_managePluginsAct, &QAction::triggered, this, &MainWindow::onManagePlugins);
+    connect(m_reloadPluginsAct, &QAction::triggered, this, &MainWindow::onReloadPlugins);
+    connect(m_openPluginFolderAct, &QAction::triggered, this, &MainWindow::onOpenPluginFolder);
+    connect(m_createPluginAct, &QAction::triggered, this, &MainWindow::onCreatePlugin);
+    connect(m_createDialogueAct, &QAction::triggered, this, &MainWindow::onCreateDialogue);
+    connect(m_aboutPluginsAct, &QAction::triggered, this, &MainWindow::onAboutPlugins);
 
     connect(m_addNodeAct, &QAction::triggered, this, &MainWindow::onAddNode);
     connect(m_duplicateAct, &QAction::triggered, this, &MainWindow::onDuplicateNode);
@@ -359,6 +413,7 @@ void MainWindow::connectSignals()
     connect(m_optionTextEdit, &QLineEdit::textEdited, this, &MainWindow::onPlayerOptionEdited);
     connect(m_optionTargetTypeCombo, &QComboBox::currentIndexChanged, this, &MainWindow::onPlayerOptionEdited);
     connect(m_optionTargetNodeCombo, &QComboBox::currentIndexChanged, this, &MainWindow::onPlayerOptionEdited);
+    connect(m_optionReactionCombo, &QComboBox::currentIndexChanged, this, &MainWindow::onPlayerOptionEdited);
 
     connect(m_scene, &DialogueScene::selectionChanged, this, &MainWindow::onSelectionChanged);
     connect(m_scene, &DialogueScene::nodeDoubleClicked, this, [this]() {
@@ -498,6 +553,7 @@ void MainWindow::showPlayerOption(int index)
 
     m_optionTextEdit->setEnabled(hasOption);
     m_optionTargetTypeCombo->setEnabled(hasOption);
+    m_optionReactionCombo->setEnabled(hasOption);
     m_removeOptionButton->setEnabled(hasOption);
 
     if (hasOption) {
@@ -506,6 +562,9 @@ void MainWindow::showPlayerOption(int index)
 
         const int typeIndex = m_optionTargetTypeCombo->findData(int(option.targetType));
         m_optionTargetTypeCombo->setCurrentIndex(typeIndex >= 0 ? typeIndex : 2);
+
+        const int reactionIndex = m_optionReactionCombo->findData(int(option.reaction));
+        m_optionReactionCombo->setCurrentIndex(reactionIndex >= 0 ? reactionIndex : 1);
 
         if (option.targetType == PlayerOption::TargetType::Node && !option.targetNodeId.isEmpty()) {
             int nodeIndex = m_optionTargetNodeCombo->findData(option.targetNodeId);
@@ -519,6 +578,7 @@ void MainWindow::showPlayerOption(int index)
     } else {
         m_optionTextEdit->clear();
         m_optionTargetTypeCombo->setCurrentIndex(2);
+        m_optionReactionCombo->setCurrentIndex(1);
     }
 
     m_optionTargetNodeCombo->setEnabled(
@@ -598,6 +658,8 @@ void MainWindow::onPlayerOptionEdited()
     option.text = m_optionTextEdit->text();
     option.targetType = static_cast<PlayerOption::TargetType>(
         m_optionTargetTypeCombo->currentData().toInt());
+    option.reaction = static_cast<PlayerOption::Reaction>(
+        m_optionReactionCombo->currentData().toInt());
     if (option.targetType == PlayerOption::TargetType::Node) {
         option.targetNodeId = m_optionTargetNodeCombo->currentData().toString();
         if (option.targetNodeId.isEmpty()) {
@@ -851,9 +913,224 @@ void MainWindow::onValidate()
 void MainWindow::onAbout()
 {
     QMessageBox::about(this, "About",
-        "Fallout 2 Dialogue Editor\n"
-        "Version 1.0.0\n\n"
-        "A C++20 Qt 6 application for editing Fallout 2 dialogue trees.");
+        "VaultScript\n"
+        "Version 1.1.0\n\n"
+        "A C++20 Qt 6 dialogue editor for Fallout 2. It exports .ssl scripts\n"
+        "and it loads plugins.");
+}
+
+// ---------------------------------------------------------------------------
+// Plugins
+// ---------------------------------------------------------------------------
+
+void MainWindow::rebuildPluginMenu()
+{
+    if (!m_pluginsMenu) {
+        return;
+    }
+
+    m_pluginsMenu->clear();
+
+    const QVector<PluginDescription> list = m_plugins->plugins();
+    if (list.isEmpty()) {
+        QAction* none = m_pluginsMenu->addAction("No plugins found");
+        none->setEnabled(false);
+        return;
+    }
+
+    for (int i = 0; i < list.size(); ++i) {
+        if (!list.at(i).enabled) {
+            continue;
+        }
+        if (!m_plugins->supports(i, f2::Category::Transformer)
+            && !m_plugins->supports(i, f2::Category::Workflow)) {
+            continue;
+        }
+        QAction* action = m_pluginsMenu->addAction(list.at(i).actionLabel);
+        if (!list.at(i).description.isEmpty()) {
+            action->setToolTip(list.at(i).description);
+        }
+        connect(action, &QAction::triggered, this, [this, i]() { onRunPlugin(i); });
+    }
+
+    if (m_pluginsMenu->isEmpty()) {
+        QAction* none = m_pluginsMenu->addAction("No dialogue plugins found");
+        none->setEnabled(false);
+    }
+}
+
+void MainWindow::onManagePlugins()
+{
+    PluginDialog dialog(*m_plugins, *m_model, this);
+    dialog.exec();
+
+    if (!dialog.documentChanged()) {
+        rebuildPluginMenu();
+        return;
+    }
+
+    const QString selectedId = m_propertyNodeId;
+    m_scene->refresh();
+    refreshNodeList();
+    refreshPlayerOptions();
+    m_preview->setModel(m_model);
+
+    if (!selectedId.isEmpty() && m_model->hasNode(selectedId)) {
+        showProperties(m_model->node(selectedId));
+    } else {
+        showProperties(nullptr);
+    }
+
+    m_scene->update();
+    updateStatus();
+    markDirty();
+    rebuildPluginMenu();
+    statusBar()->showMessage(QString("A plugin changed the dialogue."), 6000);
+}
+
+void MainWindow::onReloadPlugins()
+{
+    const int count = m_plugins->loadAll();
+    rebuildPluginMenu();
+
+    statusBar()->showMessage(QString("Loaded %1 plugin(s).").arg(count), 5000);
+
+    if (!m_plugins->loadErrors().isEmpty()) {
+        QMessageBox::warning(this, "Plugins",
+            QString("Some plugins did not load:\n\n%1")
+                .arg(m_plugins->loadErrors().join("\n")));
+    }
+}
+
+void MainWindow::onOpenPluginFolder()
+{
+    PluginManager::ensurePluginFolders();
+    const QStringList folders = PluginManager::pluginFolders();
+    if (folders.isEmpty()) {
+        return;
+    }
+    QDesktopServices::openUrl(QUrl::fromLocalFile(folders.first()));
+}
+
+void MainWindow::onRunPlugin(int index)
+{
+    const QVector<PluginDescription> list = m_plugins->plugins();
+    if (index < 0 || index >= list.size()) {
+        return;
+    }
+    const QString name = list.at(index).name;
+
+    if (m_model->nodeCount() == 0) {
+        QMessageBox::information(this, "Plugins",
+            "Open or create a dialogue before you run a plugin.");
+        return;
+    }
+
+    QString error;
+    const int changes = m_plugins->applyToModel(index, *m_model, &error);
+    if (changes < 0) {
+        QMessageBox::warning(this, "Plugins", error);
+        return;
+    }
+
+    if (changes == 0) {
+        statusBar()->showMessage(QString("Plugin \"%1\" made no changes.").arg(name), 6000);
+        return;
+    }
+
+    const QString selectedId = m_propertyNodeId;
+    m_scene->refresh();
+    refreshNodeList();
+    m_preview->setModel(m_model);
+
+    if (!selectedId.isEmpty() && m_model->hasNode(selectedId)) {
+        m_scene->selectNode(selectedId);
+    } else {
+        showProperties(nullptr);
+    }
+
+    m_scene->update();
+    updateStatus();
+    markDirty();
+
+    statusBar()->showMessage(
+        QString("Plugin \"%1\" changed %2 field(s).").arg(name).arg(changes), 8000);
+}
+
+void MainWindow::onAboutPlugins()
+{
+    const QVector<PluginDescription> list = m_plugins->plugins();
+
+    QStringList text;
+    if (list.isEmpty()) {
+        text << "No plugins are loaded.";
+    } else {
+        for (const PluginDescription& plugin : list) {
+            text << QString("%1 %2").arg(plugin.name, plugin.version);
+            text << QString("  %1%2")
+                .arg(QString::fromUtf8(f2::categoryLabel(plugin.category)),
+                     plugin.enabled ? QString() : QStringLiteral(" (disabled)"));
+            if (!plugin.author.isEmpty()) {
+                text << QString("  by %1").arg(plugin.author);
+            }
+            if (!plugin.description.isEmpty()) {
+                text << QString("  %1").arg(plugin.description);
+            }
+            text << QString("  %1").arg(QDir::toNativeSeparators(plugin.filePath));
+            text << QString();
+        }
+    }
+
+    text << "Plugin folders:";
+    for (const QString& folder : PluginManager::pluginFolders()) {
+        text << QString("  %1").arg(QDir::toNativeSeparators(folder));
+    }
+
+    if (!m_plugins->loadErrors().isEmpty()) {
+        text << QString();
+        text << "Load errors:";
+        text << m_plugins->loadErrors();
+    }
+
+    QMessageBox::information(this, "Plugins", text.join("\n"));
+}
+
+void MainWindow::onCreateDialogue()
+{
+    const QString generator = QDir(QCoreApplication::applicationDirPath())
+        .filePath("vaultscript-generator.exe");
+
+    if (!QFileInfo::exists(generator)) {
+        QMessageBox::information(this, "VaultScript Generator",
+            QString("The dialogue generator is not installed.\n\nExpected here:\n%1")
+                .arg(QDir::toNativeSeparators(generator)));
+        return;
+    }
+
+    if (!QProcess::startDetached(generator, QStringList())) {
+        QMessageBox::warning(this, "VaultScript Generator",
+            QString("Cannot start the dialogue generator:\n%1")
+                .arg(QDir::toNativeSeparators(generator)));
+    }
+}
+
+void MainWindow::onCreatePlugin()
+{
+    const QString wizard = QDir(QCoreApplication::applicationDirPath())
+        .filePath("vaultscript-plugin-wizard.exe");
+
+    if (!QFileInfo::exists(wizard)) {
+        QMessageBox::information(this, "Create Plugin",
+            QString("The plugin creation tool is not installed.\n\nExpected here:\n%1")
+                .arg(QDir::toNativeSeparators(wizard)));
+        return;
+    }
+
+    if (!QProcess::startDetached(wizard, QStringList())) {
+        QMessageBox::warning(this, "Create Plugin",
+            QString("Cannot start the plugin creation tool:\n%1")
+                .arg(QDir::toNativeSeparators(wizard)));
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1032,6 +1309,28 @@ QString MainWindow::suggestedExportPath(const QString& suffix) const
     return info.dir().filePath(info.completeBaseName() + suffix);
 }
 
+QString MainWindow::sslHeadersPath() const
+{
+    QSettings settings;
+    return settings.value(QStringLiteral("export/headersPath"),
+                          QStringLiteral("..\\headers")).toString();
+}
+
+void MainWindow::onSetHeadersPath()
+{
+    const QString dir = QFileDialog::getExistingDirectory(this,
+        "Fallout 2 Headers Folder", sslHeadersPath());
+    if (dir.isEmpty()) {
+        return;
+    }
+
+    const QString path = QDir::toNativeSeparators(dir);
+    QSettings settings;
+    settings.setValue(QStringLiteral("export/headersPath"), path);
+    statusBar()->showMessage(
+        QString("Headers folder for .ssl export: %1").arg(path), 8000);
+}
+
 void MainWindow::showExportResult(const QString& title, const QString& filePath,
                                   const ExportResult& result, const QString& unit)
 {
@@ -1087,6 +1386,7 @@ void MainWindow::onExportSsl()
     }
 
     Fallout2Compat compat;
+    compat.setHeadersPath(sslHeadersPath());
     showExportResult("Export .ssl", path, compat.exportSsl(m_model, path), "procedure(s)");
 }
 
@@ -1108,7 +1408,7 @@ void MainWindow::updateWindowTitle()
     const QString name = m_currentPath.isEmpty()
         ? QStringLiteral("Untitled")
         : QFileInfo(m_currentPath).fileName();
-    setWindowTitle(QString("%1[*] - Fallout 2 Dialogue Editor").arg(name));
+    setWindowTitle(QString("%1[*] - VaultScript").arg(name));
     setWindowModified(m_dirty);
 }
 

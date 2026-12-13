@@ -1,5 +1,7 @@
 <RCC>
     <qresource prefix="/app">
         <file alias="icon.png">icons/app.png</file>
+        <file alias="splash.png">../splash_screen.jpeg</file>
+        <file alias="templates/basic_dialogue.ssl">templates/basic_dialogue.ssl</file>
     </qresource>
 </RCC>

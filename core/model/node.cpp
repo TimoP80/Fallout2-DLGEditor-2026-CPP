@@ -10,11 +10,96 @@
 
 namespace Fallout2 {
 
+QJsonObject SkillCheck::toJson() const
+{
+    QJsonObject obj;
+    obj["name"] = name;
+    obj["skillNumber"] = skillNumber;
+    obj["difficultyModifier"] = difficultyModifier;
+    if (!successTarget.isEmpty()) {
+        obj["success"] = successTarget;
+    }
+    if (!failureTarget.isEmpty()) {
+        obj["failure"] = failureTarget;
+    }
+    return obj;
+}
+
+SkillCheck SkillCheck::fromJson(const QJsonObject& json)
+{
+    SkillCheck check;
+    check.name = json.value("name").toString();
+    check.skillNumber = json.value("skillNumber").toInt(0);
+    check.difficultyModifier = json.value("difficultyModifier").toInt(0);
+    check.successTarget = json.value("success").toString();
+    check.failureTarget = json.value("failure").toString();
+    return check;
+}
+
+//! Skill number to SKILL_* name, from conditions.ini of the FMF tool
+QString SkillCheck::skillEnumName(int skillNumber)
+{
+    static const QStringList names = {
+        QStringLiteral("SKILL_SMALL_GUNS"),
+        QStringLiteral("SKILL_BIG_GUNS"),
+        QStringLiteral("SKILL_ENERGY_WEAPONS"),
+        QStringLiteral("SKILL_UNARMED_COMBAT"),
+        QStringLiteral("SKILL_MELEE"),
+        QStringLiteral("SKILL_THROWING"),
+        QStringLiteral("SKILL_FIRST_AID"),
+        QStringLiteral("SKILL_DOCTOR"),
+        QStringLiteral("SKILL_SNEAK"),
+        QStringLiteral("SKILL_LOCKPICK"),
+        QStringLiteral("SKILL_STEAL"),
+        QStringLiteral("SKILL_TRAPS"),
+        QStringLiteral("SKILL_SCIENCE"),
+        QStringLiteral("SKILL_REPAIR"),
+        QStringLiteral("SKILL_CONVERSANT"),
+        QStringLiteral("SKILL_BARTER"),
+        QStringLiteral("SKILL_GAMBLING"),
+        QStringLiteral("SKILL_OUTDOORSMAN")
+    };
+    if (skillNumber < 1 || skillNumber > names.size()) {
+        return QString();
+    }
+    return names.at(skillNumber - 1);
+}
+
+//! Skill number to a readable name, from conditions.ini of the FMF tool
+QString SkillCheck::skillDisplayName(int skillNumber)
+{
+    static const QStringList names = {
+        QStringLiteral("Small Guns"),
+        QStringLiteral("Big Guns"),
+        QStringLiteral("Energy Weapons"),
+        QStringLiteral("Unarmed Combat"),
+        QStringLiteral("Melee"),
+        QStringLiteral("Throwing"),
+        QStringLiteral("First Aid"),
+        QStringLiteral("Doctor"),
+        QStringLiteral("Sneak"),
+        QStringLiteral("Lockpick"),
+        QStringLiteral("Steal"),
+        QStringLiteral("Traps"),
+        QStringLiteral("Science"),
+        QStringLiteral("Repair"),
+        QStringLiteral("Speech"),
+        QStringLiteral("Barter"),
+        QStringLiteral("Gambling"),
+        QStringLiteral("Outdoorsman")
+    };
+    if (skillNumber < 1 || skillNumber > names.size()) {
+        return QString();
+    }
+    return names.at(skillNumber - 1);
+}
+
 QJsonObject PlayerOption::toJson() const
 {
     QJsonObject obj;
     obj["text"] = text;
     obj["target"] = targetTypeKey(targetType);
+    obj["reaction"] = reactionKey(reaction);
     if (targetType == TargetType::Node && !targetNodeId.isEmpty()) {
         obj["node"] = targetNodeId;
     }
@@ -27,6 +112,7 @@ PlayerOption PlayerOption::fromJson(const QJsonObject& json)
     option.text = json.value("text").toString();
     option.targetType = targetTypeFromKey(json.value("target").toString());
     option.targetNodeId = json.value("node").toString();
+    option.reaction = reactionFromKey(json.value("reaction").toString());
     if (option.targetType == TargetType::Node && option.targetNodeId.isEmpty()) {
         option.targetType = TargetType::EndDialogue;
     }
@@ -55,6 +141,30 @@ PlayerOption::TargetType PlayerOption::targetTypeFromKey(const QString& key)
         return TargetType::Combat;
     }
     return TargetType::EndDialogue;
+}
+
+QString PlayerOption::reactionKey(Reaction reaction)
+{
+    switch (reaction) {
+    case Reaction::Good:
+        return "good";
+    case Reaction::Bad:
+        return "bad";
+    case Reaction::Neutral:
+        break;
+    }
+    return "neutral";
+}
+
+PlayerOption::Reaction PlayerOption::reactionFromKey(const QString& key)
+{
+    if (key == "good") {
+        return Reaction::Good;
+    }
+    if (key == "bad") {
+        return Reaction::Bad;
+    }
+    return Reaction::Neutral;
 }
 
 Node::Node(const QString& id, QObject* parent)
@@ -147,6 +257,31 @@ void Node::addPlayerOption(const PlayerOption& option)
     m_playerOptions.append(option);
 }
 
+const QVector<SkillCheck>& Node::skillChecks() const
+{
+    return m_skillChecks;
+}
+
+void Node::setSkillChecks(const QVector<SkillCheck>& checks)
+{
+    m_skillChecks = checks;
+}
+
+void Node::addSkillCheck(const SkillCheck& check)
+{
+    m_skillChecks.append(check);
+}
+
+bool Node::hasSkillCheck(const QString& name) const
+{
+    for (const SkillCheck& check : m_skillChecks) {
+        if (check.name.compare(name, Qt::CaseInsensitive) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool Node::removePlayerOption(int index)
 {
     if (index < 0 || index >= m_playerOptions.size()) {
@@ -192,6 +327,13 @@ QJsonObject Node::toJson() const
         }
         obj["playerOptions"] = optionsArray;
     }
+    if (!m_skillChecks.isEmpty()) {
+        QJsonArray checksArray;
+        for (const SkillCheck& check : m_skillChecks) {
+            checksArray.append(check.toJson());
+        }
+        obj["skillChecks"] = checksArray;
+    }
     if (m_position.x() >= 0 && m_position.y() >= 0) {
         obj["x"] = m_position.x();
         obj["y"] = m_position.y();
@@ -213,6 +355,14 @@ bool Node::fromJson(const QJsonObject& json)
     }
     if (json.contains("comments")) {
         m_comments = json["comments"].toString();
+    }
+    m_skillChecks.clear();
+    if (json.contains("skillChecks") && json["skillChecks"].isArray()) {
+        for (const QJsonValue& checkValue : json["skillChecks"].toArray()) {
+            if (checkValue.isObject()) {
+                m_skillChecks.append(SkillCheck::fromJson(checkValue.toObject()));
+            }
+        }
     }
     m_playerOptions.clear();
     const QJsonValue optionsValue = json.contains("playerOptions")

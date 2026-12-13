@@ -277,9 +277,47 @@ int DialogueModel::nodeCount() const
     return m_nodes.size();
 }
 
+const QVector<FloatNode>& DialogueModel::floatNodes() const
+{
+    return m_floatNodes;
+}
+
+void DialogueModel::setFloatNodes(const QVector<FloatNode>& floatNodes)
+{
+    m_floatNodes = floatNodes;
+}
+
+void DialogueModel::addFloatNode(const FloatNode& floatNode)
+{
+    m_floatNodes.append(floatNode);
+}
+
+bool DialogueModel::hasSkillCheck(const QString& name) const
+{
+    for (auto it = m_nodes.constBegin(); it != m_nodes.constEnd(); ++it) {
+        if (it.value()->hasSkillCheck(name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QString DialogueModel::title() const
+{
+    return m_title;
+}
+
+void DialogueModel::setTitle(const QString& title)
+{
+    m_title = title;
+}
+
 QJsonObject DialogueModel::toJson() const
 {
     QJsonObject obj;
+    if (!m_title.isEmpty()) {
+        obj["title"] = m_title;
+    }
     QJsonArray nodesArray;
     for (auto it = m_nodes.constBegin(); it != m_nodes.constEnd(); ++it) {
         nodesArray.append(it.value()->toJson());
@@ -309,12 +347,31 @@ QJsonObject DialogueModel::toJson() const
         connArray.append(connObj);
     }
     obj["connections"] = connArray;
+
+    if (!m_floatNodes.isEmpty()) {
+        QJsonArray floatArray;
+        for (const FloatNode& floatNode : m_floatNodes) {
+            QJsonObject floatObj;
+            floatObj["name"] = floatNode.name;
+            if (!floatNode.notes.isEmpty()) {
+                floatObj["notes"] = floatNode.notes;
+            }
+            QJsonArray messageArray;
+            for (const QString& message : floatNode.messages) {
+                messageArray.append(message);
+            }
+            floatObj["messages"] = messageArray;
+            floatArray.append(floatObj);
+        }
+        obj["floatNodes"] = floatArray;
+    }
     return obj;
 }
 
 bool DialogueModel::fromJson(const QJsonObject& json)
 {
     clear();
+    m_title = json.value("title").toString();
 
     if (json.contains("nodes") && json["nodes"].isArray()) {
         const QJsonArray nodesArr = json["nodes"].toArray();
@@ -325,6 +382,22 @@ bool DialogueModel::fromJson(const QJsonObject& json)
                 node->fromJson(no);
                 addNode(node);
             }
+        }
+    }
+
+    if (json.contains("floatNodes") && json["floatNodes"].isArray()) {
+        for (const QJsonValue& floatValue : json["floatNodes"].toArray()) {
+            if (!floatValue.isObject()) {
+                continue;
+            }
+            const QJsonObject floatObj = floatValue.toObject();
+            FloatNode floatNode;
+            floatNode.name = floatObj.value("name").toString();
+            floatNode.notes = floatObj.value("notes").toString();
+            for (const QJsonValue& message : floatObj.value("messages").toArray()) {
+                floatNode.messages << message.toString();
+            }
+            m_floatNodes.append(floatNode);
         }
     }
 
@@ -395,7 +468,8 @@ QStringList DialogueModel::validate() const
             if (option.targetType == PlayerOption::TargetType::Node) {
                 if (option.targetNodeId.isEmpty()) {
                     issues << where + " has no target node";
-                } else if (!m_nodes.contains(option.targetNodeId)) {
+                } else if (!m_nodes.contains(option.targetNodeId)
+                           && !hasSkillCheck(option.targetNodeId)) {
                     issues << where + " points to missing node " + option.targetNodeId;
                 }
             }
@@ -474,6 +548,8 @@ void DialogueModel::clear()
     m_nodes.clear();
     m_outgoingConnections.clear();
     m_manualConnections.clear();
+    m_floatNodes.clear();
+    m_title.clear();
 }
 
 } // namespace Fallout2

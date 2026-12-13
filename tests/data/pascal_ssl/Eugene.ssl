@@ -1,0 +1,357 @@
+/*
+
+        Name:           Eugene
+        Location:       SandLevel1
+        Description:    Level 1 merchant.
+
+           Created: 8.2.2025 11.50.02
+
+*/
+
+/* Include Files */
+
+
+//Overrides the pickup p proc.
+//#define NPC_REACTION_TYPE       REACTION_TC /* REACTION_TC REACTION_TG REACTION_C REACTION_G */
+#define NPC_REACTION_VAR        7 /* same as thief variable */
+
+#include "E:\Games\Fallout2\RP src\HEADERS\define.h"
+//#include "E:\Games\Fallout2\RP src\HEADERS\<TownName.h>"
+
+#define NAME                    SCRIPT_EUGENE
+
+// NOTE: This is set to 0 by default
+#define TOWN_REP_VAR            (0)
+
+#include "E:\Games\Fallout2\RP src\HEADERS\command.h"
+#include "E:\Games\Fallout2\RP src\HEADERS\ModReact.h"
+
+/* Helper macros */
+
+variable temp;
+
+/* Standard Script Procedures */
+procedure start;
+procedure critter_p_proc;
+procedure pickup_p_proc;
+procedure talk_p_proc;
+procedure destroy_p_proc;
+procedure look_at_p_proc;
+procedure description_p_proc;
+procedure use_skill_on_p_proc;
+procedure damage_p_proc;
+procedure map_enter_p_proc;
+procedure timed_event_p_proc;
+
+
+/* Script Specific Procedure Calls */
+procedure Node998;                                      // This Node is Always Combat
+procedure Node999;                                      // This Node is Always Ending
+
+
+
+
+
+// The next lines are added in by the Designer Tool.
+// Do NOT add in any lines here.
+//~~~~~~~~~~~~~~~~ DESIGNER TOOL STARTS HERE
+
+procedure EUGENE001;
+procedure EUGENE002;
+procedure EUGENE003;
+procedure EUGENE004;
+procedure EUGENE005;
+procedure EUGENE006;
+procedure EUGENE007;
+procedure EUGENE008;
+procedure EUGENE009;
+
+
+//~~~~~~~~~~~~~~~~ DESIGN TOOL ENDS HERE
+// The Following lines are for anything that is not needed to be
+// seen by the design Tool
+
+
+/* Local Variables which are saved. All Local Variables need to be
+   prepended by LVAR_ */
+#define LVAR_Herebefore                 (4)
+#define LVAR_Hostile                    (5)
+#define LVAR_Personal_Enemy             (6)
+#define LVAR_Caught_Thief               (7)
+
+
+
+/* Imported variables from the Map scripts. These should only be
+   pointers and variables that need not be saved. If a variable
+   Needs to be saved, make it a map variable (MVAR_) */
+
+
+/* Local variables which do not need to be saved between map changes. */
+variable Only_Once:=0;
+
+procedure start begin
+end
+
+/* This procedure will get called each time that the map is first entered. It will
+   set up the Team number and AI packet for this critter. This will override the
+   default from the prototype, and needs to be set in scripts. */
+procedure map_enter_p_proc begin
+   Only_Once:=0;
+//   critter_add_trait(self_obj,TRAIT_OBJECT,OBJECT_TEAM_NUM,TEAM_);
+//   critter_add_trait(self_obj,TRAIT_OBJECT,OBJECT_AI_PACKET,AI_);
+end
+
+
+/* Every heartbeat that the critter gets, this procedure will be called. Anything from
+   Movement to attacking the player on sight can be placed in here.*/
+procedure critter_p_proc begin
+
+/* If the critter is mad at the player for any reason, it will attack and remember to attack
+   the player should the game be saved and loaded repeatedly. Additionally, if any special
+   actions need to be taken by the critter based on previous combat, the critter will remember
+   this as well. */
+
+   if ((local_var(LVAR_Hostile) != 0) and (obj_can_see_obj(self_obj,dude_obj))) then begin
+       set_local_var(LVAR_Hostile,1);
+       self_attack_dude;
+       //Macro made by Tom to keep the critter fleeing.
+   end
+
+end
+
+/* Whenever the critter takes damage of any type, this procedure will be called. Things
+   like setting ENEMY_ and LVAR_Personal_Enemy can be set here. */
+procedure damage_p_proc begin
+
+/* If the player causes damage to this critter, then he will instantly consider the player
+   his personal enemy. In Critter_Proc or through dialog, actions will be taken against
+   the player for his evil acts. */
+   if (obj_in_party(source_obj)) then begin
+       set_local_var(LVAR_Personal_Enemy,1);
+   end
+
+end
+
+/* Any time that the player is caught stealing from this critter, Pickup_proc will be called.
+   In here, various things can happen. The most common response is instant hostility which
+   will be remembered. */
+procedure pickup_p_proc begin
+   if (source_obj == dude_obj) then begin
+       set_local_var(LVAR_Hostile,2);
+   end
+end
+
+/* The dialog system is setup and prepares the player to talk to this NPC. Where To Go
+   written by designers are placed in here. Additionally, Reactions are generated and
+   stored which affects player interactions. */
+procedure talk_p_proc begin
+
+
+  	  
+   Evil_Critter:=0;
+   Slavery_Tolerant:=SLAVE_TOLERANT;
+   Karma_Perception:=KARMA_PERCEPTION1;
+
+   CheckKarma;
+
+   GetReaction;
+
+
+       start_gdialog(NAME,self_obj,4,-1,-1);
+       gSay_Start;
+       call EUGENE001;
+       gSay_End;
+       end_dialogue;
+
+
+end
+
+procedure timed_event_p_proc begin
+end
+
+/* This procedure gets called only on the death of this NPC. Special things like
+   incrementing the death count for reputation purposes and Enemy Counters are placed
+   in here. */
+procedure destroy_p_proc begin
+
+/* Increment the aligned critter counter*/
+   inc_good_critter
+/* inc_evil_critter */
+/* inc_neutral_critter */
+
+/* Set global_variable for Enemy status*/
+end
+
+/* Look_at_p_proc gets called any time that the player passes the cursor over any object.
+   This should only hold the most cursory of glances for the player. */
+procedure look_at_p_proc begin
+   script_overrides;
+   if (local_var(LVAR_Herebefore) == 0) then
+      display_mstr(100);
+   else
+      display_mstr(101);
+end
+
+/* The player will see more indepth descriptions from this procedure. They are actively
+   looking at the critter and want more information. Things like names can be added here
+   if the critter is known to the player. */
+procedure description_p_proc begin
+   script_overrides;
+   display_mstr(102);
+end
+
+/* Any time a skill is used on a critter this call is made. This can be to give examinations
+   for things like Doctor skill or messages for various other skills. */
+procedure use_skill_on_p_proc begin
+end
+
+/* Should the Player ever cause the NPC too much discomfort that he desires to attack the player,
+   this call will be made. Essentially, it stores the Hostile vaule so that the critter remembers
+   he was once hostile towards the player.*/
+procedure Node998 begin
+   set_local_var(LVAR_Hostile,2);
+end
+
+/* Anytime that there is a need for an ending to dialog, this node is to be called. It will just
+   exit from the dialog system without any reprisals from the NPC. */
+procedure Node999 begin
+debug_msg("LVAR_Herebefore == "+local_var(LVAR_Herebefore));
+if (local_var(LVAR_Herebefore)==0) then
+begin
+set_local_var(LVAR_Herebefore,1);
+end
+end
+
+// Skill checks and miscellaneous procedures
+
+
+
+
+
+// Not lines are allowed to be added below here
+// The Following lines are from the Design Tool
+//~~~~~~~~~~~~~~~~ DESIGN TOOL STARTS HERE
+
+
+procedure EUGENE001
+begin
+debug_msg("Current node == EUGENE001");
+//  [200] "Howdy partner! Name's Eugene, and this here's my little piece o' heaven. What can I do for ya?"
+Reply(200);
+//  [201] "I'd like to take a look at your wares."
+NOption(201,EUGENE002,4);
+//  [202] "What is it you do around here, Eugene?"
+NOption(202,EUGENE003,4);
+//  [203] "Heaven indeed. I'll be going now."
+NOption(203,Node999,4);
+end
+
+// Node EUGENE002
+//
+// Notes:
+//
+// Node enters barter menu.
+
+procedure EUGENE002
+begin
+debug_msg("Current node == EUGENE002");
+//  [210] "Well that's just damn fine of ya! Step over yonder and let's see what ol' Eugene can do for ya..."
+NMessage(210);
+set_local_var(LVAR_Herebefore,1);
+end
+
+procedure EUGENE003
+begin
+debug_msg("Current node == EUGENE003");
+//  [220] "Ah, ya know, little of this, little of that. Mostly try and do what I can to keep the folks 'round here in what they need 'tween Jedrek's visits."
+Reply(220);
+//  [221] "I see. Can I look at your wares?"
+NOption(221,EUGENE004,4);
+//  [222] "Who's Jedrek?"
+NOption(222,EUGENE005,4);
+//  [223] "How thoughtful. I'll be going now."
+NOption(223,Node999,4);
+end
+
+// Node EUGENE004
+//
+// Notes:
+//
+// Node enters barter menu.
+
+procedure EUGENE004
+begin
+debug_msg("Current node == EUGENE004");
+//  [230] "Ah, the sweet sound of commerce! Come on over yonder and let's see what ol' Eugene can do for ya..."
+NMessage(230);
+set_local_var(LVAR_Herebefore,1);
+end
+
+procedure EUGENE005
+begin
+debug_msg("Current node == EUGENE005");
+//  [240] "Well ol' Jedrek runs the caravans 'tween here and the Crossroads. Not my favorite sort of character, but we'd be up the damn creek missin' a paddle if it weren't for the food and supplies he runs to us."
+Reply(240);
+//  [221] "I see. Can I look at your wares?"
+NOption(221,EUGENE004,4);
+//  [241] "You don't have your own food supply?"
+NOption(241,EUGENE006,4);
+//  [242] "Good for him. I'll be going now."
+NOption(242,Node999,4);
+end
+
+procedure EUGENE006
+begin
+debug_msg("Current node == EUGENE006");
+//  [250] "Hell no! Heh, last time me and the Doc tried growing somethin' it damn near bit our heads off."
+Reply(250);
+//  [221] "I see. Can I look at your wares?"
+NOption(221,EUGENE004,4);
+//  [251] "It tried to bite your head off?"
+NOption(251,EUGENE007,4);
+//  [252] "Maybe the two of you should be a little more careful next time. I'll be going now."
+NOption(252,Node999,4);
+end
+
+procedure EUGENE007
+begin
+debug_msg("Current node == EUGENE007");
+//  [260] "Hell yes it did! Doc says there's too many of them radioactive i-si-topes and what-not floatin' around to make the ground worth a damn. That's why we're relyin' on that schyster Jedrek to bring in what we can't scavenge outta' the wastes."
+Reply(260);
+//  [261] "Sounds like alot of work. Can I see your wares?"
+NOption(261,EUGENE004,4);
+//  [262] "What makes the radiation here so much worse?"
+NOption(262,EUGENE008,4);
+//  [263] "Doesn't sound like a very good deal to me."
+NOption(263,EUGENE009,4);
+//  [264] "Sounds rough. I need to be going."
+NOption(264,Node999,4);
+end
+
+procedure EUGENE008
+begin
+debug_msg("Current node == EUGENE008");
+//  [270] "Can't say for sure. Doc thinks it's got somethin' to do with the groundwater running through these parts, but you'd have to ask him about all that. Check the med center; somebody over there can point you his way."
+Reply(270);
+//  [221] "I see. Can I look at your wares?"
+NOption(221,EUGENE004,4);
+//  [271] "Doesn't sound like you've got a very good deal going with Jedrek."
+NOption(271,EUGENE009,4);
+//  [272] "Sounds like a plan. I'll be heading that way now."
+NOption(272,Node999,4);
+end
+
+procedure EUGENE009
+begin
+debug_msg("Current node == EUGENE009");
+//  [280] "Well ain't you just the brightest shovel in the shed! 'Course it's a shitty deal! But ain't nothin' we can do about it; Jedrek's got our backs to the wall and he knows it. But enough of my troubles; You here to deal or what?"
+Reply(280);
+//  [281] "Sure am."
+NOption(281,EUGENE004,4);
+//  [282] "I have to be going."
+NOption(282,Node999,4);
+end
+
+
+
+//xxxxxxxxxxxxxxxxxxxx

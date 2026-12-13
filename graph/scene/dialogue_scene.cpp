@@ -1,6 +1,7 @@
 #include "graph/scene/dialogue_scene.h"
 
 #include <QFont>
+#include <QFontMetrics>
 #include <QGraphicsPathItem>
 #include <QGraphicsSceneMouseEvent>
 #include <QLineF>
@@ -63,15 +64,13 @@ void DialogueScene::refresh()
         return;
     }
 
-    int index = 0;
     for (const QSharedPointer<Node>& node : m_model->allNodes()) {
         QPointF pos = node->position();
         if (pos.x() < 0 || pos.y() < 0) {
-            pos = QPointF(60 + (index % 3) * 300, 60 + (index / 3) * 200);
-            node->setPosition(pos);
+            pos = nextNodePosition();
         }
+        node->setPosition(pos);
         addNodeView(node);
-        ++index;
     }
 
     const auto& connections = m_model->outgoingConnections();
@@ -88,7 +87,9 @@ void DialogueScene::refreshNode(const QString& nodeId)
 {
     NodeView* view = nodeView(nodeId);
     if (view) {
-        view->update();
+        // The box grows or shrinks with the player options, so the geometry
+        // must be prepared again before the repaint.
+        view->refreshGeometry();
     }
     updateConnectionsFor(nodeId);
 }
@@ -226,8 +227,41 @@ QStringList DialogueScene::selectedNodeIds() const
 
 QPointF DialogueScene::nextNodePosition() const
 {
-    const int index = m_nodeViews.size();
-    return QPointF(60 + (index % 3) * 300, 60 + (index / 3) * 200);
+    // Scan a grid and take the first cell whose box does not touch an
+    // existing node. Nodes with many player options are taller, so the
+    // cell size alone is not enough.
+    const qreal gap = 24.0;
+    QVector<QRectF> taken;
+    taken.reserve(m_nodeViews.size());
+    for (NodeView* view : m_nodeViews) {
+        taken.append(view->sceneBoundingRect());
+    }
+
+    for (int row = 0; row < 200; ++row) {
+        for (int col = 0; col < 3; ++col) {
+            const QPointF candidate(60 + col * 300, 60 + row * 200);
+            const QRectF box(candidate.x() - NodeView::Width / 2,
+                             candidate.y() - NodeView::Height / 2,
+                             NodeView::Width, NodeView::Height);
+            bool clash = false;
+            for (const QRectF& other : taken) {
+                if (other.adjusted(-gap, -gap, gap, gap).intersects(box)) {
+                    clash = true;
+                    break;
+                }
+            }
+            if (!clash) {
+                return candidate;
+            }
+        }
+    }
+
+    // No free cell in the grid: put the node below everything else.
+    qreal bottom = 0.0;
+    for (const QRectF& other : taken) {
+        bottom = qMax(bottom, other.bottom());
+    }
+    return QPointF(60, bottom + gap + NodeView::Height / 2);
 }
 
 DialogueScene::NodeView* DialogueScene::nodeView(const QString& nodeId) const
@@ -402,16 +436,30 @@ QString DialogueScene::NodeView::nodeId() const
     return m_node ? m_node->id() : QString();
 }
 
+qreal DialogueScene::NodeView::nodeHeight() const
+{
+    const int optionCount = m_node ? m_node->playerOptions().size() : 0;
+    return Height + optionCount * OptionRowHeight;
+}
+
+void DialogueScene::NodeView::refreshGeometry()
+{
+    prepareGeometryChange();
+    update();
+}
+
 QRectF DialogueScene::NodeView::boundingRect() const
 {
     const qreal pad = 7.0;
-    return QRectF(-Width / 2 - pad, -Height / 2 - pad, Width + 2 * pad, Height + 2 * pad);
+    const qreal height = nodeHeight();
+    return QRectF(-Width / 2 - pad, -height / 2 - pad, Width + 2 * pad, height + 2 * pad);
 }
 
 QPainterPath DialogueScene::NodeView::shape() const
 {
+    const qreal height = nodeHeight();
     QPainterPath path;
-    path.addRoundedRect(QRectF(-Width / 2, -Height / 2, Width, Height), 8, 8);
+    path.addRoundedRect(QRectF(-Width / 2, -height / 2, Width, height), 8, 8);
     return path;
 }
 
@@ -445,7 +493,10 @@ void DialogueScene::NodeView::paint(QPainter* painter, const QStyleOptionGraphic
 
     painter->setRenderHint(QPainter::Antialiasing, true);
 
-    const QRectF body(-Width / 2, -Height / 2, Width, Height);
+    const qreal height = nodeHeight();
+    const QRectF body(-Width / 2, -height / 2, Width, height);
+    const qreal top = body.top();
+    const qreal bottom = body.bottom();
     const bool selected = isSelected();
 
     // Drop shadow
@@ -467,12 +518,18 @@ void DialogueScene::NodeView::paint(QPainter* painter, const QStyleOptionGraphic
     painter->setPen(selected ? QColor(0, 230, 150) : QColor(235, 235, 240));
 
     const QString speaker = m_node->speaker().isEmpty() ? QStringLiteral("Unnamed") : m_node->speaker();
-    painter->drawText(QRectF(-Width / 2 + 12, -Height / 2 + 6, Width - 24, 20),
+    painter->drawText(QRectF(-Width / 2 + 12, top + 6, Width - 24, 20),
                       Qt::AlignLeft | Qt::AlignVCenter, speaker);
 
     painter->setPen(QPen(selected ? QColor(0, 150, 95) : QColor(85, 88, 98), 1.0));
-    painter->drawLine(QPointF(-Width / 2 + 10, -Height / 2 + 28),
-                      QPointF(Width / 2 - 10, -Height / 2 + 28));
+    painter->drawLine(QPointF(-Width / 2 + 10, top + 28),
+                      QPointF(Width / 2 - 10, top + 28));
+
+    // Each player option takes one row, so the box grows downwards and
+    // the dialogue text keeps a fixed area above the rows.
+    const QVector<PlayerOption>& options = m_node->playerOptions();
+    const qreal footerTop = bottom - 20.0;
+    const qreal optionsTop = footerTop - options.size() * OptionRowHeight;
 
     // Dialogue text
     font.setBold(false);
@@ -485,25 +542,88 @@ void DialogueScene::NodeView::paint(QPainter* painter, const QStyleOptionGraphic
         text = QStringLiteral("(no dialogue text)");
         painter->setPen(QColor(150, 150, 155));
     }
-    painter->drawText(QRectF(-Width / 2 + 12, -Height / 2 + 34, Width - 24, Height - 66),
+    painter->drawText(QRectF(-Width / 2 + 12, top + 34, Width - 24,
+                             qMax(16.0, optionsTop - 4.0 - (top + 34.0))),
                       Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, text);
 
-    // Player option count
-    const int optionCount = m_node->playerOptions().size();
-    if (optionCount > 0) {
+    // One line per player option: reaction marker, the line itself, target
+    if (!options.isEmpty()) {
+        painter->setPen(QPen(selected ? QColor(0, 150, 95) : QColor(85, 88, 98), 1.0));
+        painter->drawLine(QPointF(-Width / 2 + 10, optionsTop - 3),
+                          QPointF(Width / 2 - 10, optionsTop - 3));
+
+        font.setBold(false);
         font.setPointSize(7);
         painter->setFont(font);
-        painter->setPen(QColor(110, 180, 245));
-        painter->drawText(QRectF(-Width / 2 + 12, Height / 2 - 20, Width / 2 - 20, 14),
-                          Qt::AlignLeft | Qt::AlignVCenter,
-                          QString("%1 option(s)").arg(optionCount));
+        const QFontMetrics metrics(font);
+
+        for (int i = 0; i < options.size(); ++i) {
+            const PlayerOption& option = options.at(i);
+            const QRectF row(-Width / 2 + 10, optionsTop + i * OptionRowHeight,
+                             Width - 20, OptionRowHeight);
+
+            // Reaction marker: green good, red bad, grey neutral
+            QColor marker(150, 150, 165);
+            switch (option.reaction) {
+            case PlayerOption::Reaction::Good:
+                marker = QColor(0, 200, 120);
+                break;
+            case PlayerOption::Reaction::Bad:
+                marker = QColor(230, 95, 95);
+                break;
+            case PlayerOption::Reaction::Neutral:
+                break;
+            }
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(marker);
+            painter->drawEllipse(QPointF(row.left() + 3, row.center().y()), 3, 3);
+
+            // Where the option leads
+            QString target = QStringLiteral("END");
+            QColor targetColor(150, 150, 165);
+            switch (option.targetType) {
+            case PlayerOption::TargetType::Node:
+                target = (option.targetNodeId.isEmpty() ? QStringLiteral("#?")
+                                                        : QStringLiteral("#") + option.targetNodeId);
+                targetColor = QColor(110, 180, 245);
+                break;
+            case PlayerOption::TargetType::Combat:
+                target = QStringLiteral("FIGHT");
+                targetColor = QColor(235, 120, 110);
+                break;
+            case PlayerOption::TargetType::EndDialogue:
+                break;
+            }
+
+            const qreal targetWidth = qMin<qreal>(80.0, metrics.horizontalAdvance(target) + 2.0);
+            const QRectF textRect = row.adjusted(9, 0, -targetWidth - 4, 0);
+            const QString lineText = option.text.simplified().isEmpty()
+                ? QStringLiteral("(empty option)")
+                : option.text.simplified();
+
+            painter->setPen(QColor(210, 214, 226));
+            painter->drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter,
+                              metrics.elidedText(lineText, Qt::ElideRight,
+                                                 int(textRect.width())));
+
+            painter->setPen(targetColor);
+            painter->drawText(QRectF(row.right() - targetWidth, row.top(),
+                                     targetWidth, row.height()),
+                              Qt::AlignRight | Qt::AlignVCenter, target);
+        }
     }
 
-    // Node ID
+    // Footer: option count on the left, node ID on the right
     font.setPointSize(7);
     painter->setFont(font);
+    if (!options.isEmpty()) {
+        painter->setPen(QColor(110, 180, 245));
+        painter->drawText(QRectF(-Width / 2 + 12, footerTop, Width / 2 - 20, 14),
+                          Qt::AlignLeft | Qt::AlignVCenter,
+                          QString("%1 option(s)").arg(options.size()));
+    }
     painter->setPen(QColor(145, 145, 155));
-    painter->drawText(QRectF(-Width / 2 + 12, Height / 2 - 20, Width - 24, 14),
+    painter->drawText(QRectF(-Width / 2 + 12, footerTop, Width - 24, 14),
                       Qt::AlignRight | Qt::AlignVCenter, m_node->id());
 
     // Ports

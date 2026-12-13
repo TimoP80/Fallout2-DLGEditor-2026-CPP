@@ -12,6 +12,7 @@ class QDockWidget;
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QMenu;
 class QPlainTextEdit;
 class QPushButton;
 class QTabWidget;
@@ -22,12 +23,13 @@ namespace Fallout2 {
 class DialogueScene;
 class DialogueView;
 class Node;
+class PluginManager;
 class PreviewWindow;
 class ProjectStorage;
 class Validator;
 struct ExportResult;
 
-//! \brief Main application window for the Fallout 2 Dialogue Editor
+//! \brief Main application window for VaultScript
 /*!
  * Shows the dialogue graph in the center, the node list on the left,
  * the selected node's properties on the right, and validation and
@@ -62,6 +64,7 @@ private slots:
     void onSaveProjectAs();
     void onExportMsg();
     void onExportSsl();
+    void onSetHeadersPath();
 
     //! Editing actions
     void onAddNode();
@@ -72,6 +75,15 @@ private slots:
     void onPreviewFromSelected();
     void onValidate();
     void onAbout();
+
+    //! Plugin actions
+    void onManagePlugins();
+    void onReloadPlugins();
+    void onOpenPluginFolder();
+    void onRunPlugin(int index);
+    void onAboutPlugins();
+    void onCreatePlugin();
+    void onCreateDialogue();
 
     //! React to a new graph selection
     void onSelectionChanged(const QStringList& nodeIds);
@@ -96,6 +108,7 @@ private:
     bool saveToPath(const QString& path);
     bool saveProjectInteractive();
     QString suggestedExportPath(const QString& suffix) const;
+    QString sslHeadersPath() const;
 
     void updateWindowTitle();
     void markDirty();
@@ -106,12 +119,14 @@ private:
     void showPlayerOption(int index);
     void showExportResult(const QString& title, const QString& filePath,
                           const ExportResult& result, const QString& unit);
+    void rebuildPluginMenu();
     void updateStatus();
     void closeEvent(QCloseEvent* event) override;
 
     DialogueModel* m_model{nullptr};
     ProjectStorage* m_storage{nullptr};
     Validator* m_validator{nullptr};
+    PluginManager* m_plugins{nullptr};
 
     DialogueScene* m_scene{nullptr};
     DialogueView* m_view{nullptr};
@@ -131,6 +146,7 @@ private:
     QLineEdit* m_optionTextEdit{nullptr};
     QComboBox* m_optionTargetTypeCombo{nullptr};
     QComboBox* m_optionTargetNodeCombo{nullptr};
+    QComboBox* m_optionReactionCombo{nullptr};
     QPushButton* m_addOptionButton{nullptr};
     QPushButton* m_removeOptionButton{nullptr};
     QLabel* m_statusLabel{nullptr};
@@ -143,6 +159,7 @@ private:
     QAction* m_saveAsAct{nullptr};
     QAction* m_exportMsgAct{nullptr};
     QAction* m_exportSslAct{nullptr};
+    QAction* m_headersPathAct{nullptr};
     QAction* m_exitAct{nullptr};
     QAction* m_addNodeAct{nullptr};
     QAction* m_duplicateAct{nullptr};
@@ -155,6 +172,13 @@ private:
     QAction* m_zoomOutAct{nullptr};
     QAction* m_fitAct{nullptr};
     QAction* m_aboutAct{nullptr};
+    QMenu* m_pluginsMenu{nullptr};
+    QAction* m_managePluginsAct{nullptr};
+    QAction* m_reloadPluginsAct{nullptr};
+    QAction* m_openPluginFolderAct{nullptr};
+    QAction* m_createPluginAct{nullptr};
+    QAction* m_createDialogueAct{nullptr};
+    QAction* m_aboutPluginsAct{nullptr};
 
     QString m_currentPath;
     QString m_propertyNodeId;

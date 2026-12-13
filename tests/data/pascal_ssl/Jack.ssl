@@ -1,0 +1,886 @@
+/*
+
+        Name:           Jack
+        Location:       Crossroads House
+        Description:    Jack will initiate dialogue when the player enters his room. He has three well-armed guards and carries a .223 Pistol. The player won't get far with him until Warren recommends you for the job; this happens when the Brahmin are cured, the well problem is solved and/or the slaver operation has been destroyed.
+
+           Created: 8.2.2025 16.30.42
+
+*/
+
+/* Include Files */
+
+
+//Overrides the pickup p proc.
+//#define NPC_REACTION_TYPE       REACTION_TC /* REACTION_TC REACTION_TG REACTION_C REACTION_G */
+#define NPC_REACTION_VAR        7 /* same as thief variable */
+
+#include "E:\Games\Fallout2\RP src\HEADERS\define.h"
+//#include "E:\Games\Fallout2\RP src\HEADERS\<TownName.h>"
+
+#define NAME                    SCRIPT_JACK
+
+// NOTE: This is set to 0 by default
+#define TOWN_REP_VAR            (0)
+
+#include "E:\Games\Fallout2\RP src\HEADERS\command.h"
+#include "E:\Games\Fallout2\RP src\HEADERS\ModReact.h"
+
+/* Helper macros */
+
+variable temp;
+
+/* Standard Script Procedures */
+procedure start;
+procedure critter_p_proc;
+procedure pickup_p_proc;
+procedure talk_p_proc;
+procedure destroy_p_proc;
+procedure look_at_p_proc;
+procedure description_p_proc;
+procedure use_skill_on_p_proc;
+procedure damage_p_proc;
+procedure map_enter_p_proc;
+procedure timed_event_p_proc;
+
+
+/* Script Specific Procedure Calls */
+procedure Node998;                                      // This Node is Always Combat
+procedure Node999;                                      // This Node is Always Ending
+
+
+
+
+
+// The next lines are added in by the Designer Tool.
+// Do NOT add in any lines here.
+//~~~~~~~~~~~~~~~~ DESIGNER TOOL STARTS HERE
+
+procedure Jack_start;
+procedure Jack_unmet;
+procedure Jack_impatient;
+procedure Jack_stupid;
+procedure Jack_crossroadsno;
+procedure Jack_job;
+procedure Jack_job2;
+procedure Jack_job3;
+procedure Jack_job4;
+procedure Jack_job5;
+procedure Jack_slavery;
+procedure Jack_slavery2;
+procedure Jack_slavery3;
+procedure Jack_slavery4;
+procedure Jack_slavery5;
+procedure Jack_slavery6;
+procedure Jack_met;
+procedure Jack_townhall;
+procedure Jack_townhall1;
+procedure Jack_townhall1b;
+procedure Jack_townhall1c;
+procedure Jack_townhall1d;
+procedure Jack_townhall1e;
+procedure Jack_townhall2;
+procedure Jack_townhall2b;
+procedure Jack_townhall2c;
+procedure Jack_townhall2d;
+procedure Jack_townhall2e;
+procedure Jack_townhall3;
+procedure Jack_townhall3b;
+procedure Jack_townhall3c;
+procedure Jack_townhall3d;
+procedure Jack_townhall3e;
+procedure Jack_townhall4;
+procedure Jack_townhall5;
+procedure Jack_happy;
+procedure Jack_happy2;
+procedure Jack_history;
+procedure Jack_crossroadsyes;
+procedure Jack_history2;
+procedure Jack_family;
+procedure Jack_travels;
+procedure Jack_wife;
+procedure Jack_wife2;
+procedure Jack_lawrence;
+procedure Jack_warren;
+procedure Jack_deathclaw;
+procedure Jack_UT;
+procedure Jack_UT2;
+procedure Jack_rustling;
+
+
+//~~~~~~~~~~~~~~~~ DESIGN TOOL ENDS HERE
+// The Following lines are for anything that is not needed to be
+// seen by the design Tool
+
+
+/* Local Variables which are saved. All Local Variables need to be
+   prepended by LVAR_ */
+#define LVAR_Herebefore                 (4)
+#define LVAR_Hostile                    (5)
+#define LVAR_Personal_Enemy             (6)
+#define LVAR_Caught_Thief               (7)
+
+
+
+/* Imported variables from the Map scripts. These should only be
+   pointers and variables that need not be saved. If a variable
+   Needs to be saved, make it a map variable (MVAR_) */
+
+
+/* Local variables which do not need to be saved between map changes. */
+variable Only_Once:=0;
+
+procedure start begin
+end
+
+/* This procedure will get called each time that the map is first entered. It will
+   set up the Team number and AI packet for this critter. This will override the
+   default from the prototype, and needs to be set in scripts. */
+procedure map_enter_p_proc begin
+   Only_Once:=0;
+//   critter_add_trait(self_obj,TRAIT_OBJECT,OBJECT_TEAM_NUM,TEAM_);
+//   critter_add_trait(self_obj,TRAIT_OBJECT,OBJECT_AI_PACKET,AI_);
+end
+
+
+/* Every heartbeat that the critter gets, this procedure will be called. Anything from
+   Movement to attacking the player on sight can be placed in here.*/
+procedure critter_p_proc begin
+
+/* If the critter is mad at the player for any reason, it will attack and remember to attack
+   the player should the game be saved and loaded repeatedly. Additionally, if any special
+   actions need to be taken by the critter based on previous combat, the critter will remember
+   this as well. */
+
+   if ((local_var(LVAR_Hostile) != 0) and (obj_can_see_obj(self_obj,dude_obj))) then begin
+       set_local_var(LVAR_Hostile,1);
+       self_attack_dude;
+       //Macro made by Tom to keep the critter fleeing.
+   end
+
+end
+
+/* Whenever the critter takes damage of any type, this procedure will be called. Things
+   like setting ENEMY_ and LVAR_Personal_Enemy can be set here. */
+procedure damage_p_proc begin
+
+/* If the player causes damage to this critter, then he will instantly consider the player
+   his personal enemy. In Critter_Proc or through dialog, actions will be taken against
+   the player for his evil acts. */
+   if (obj_in_party(source_obj)) then begin
+       set_local_var(LVAR_Personal_Enemy,1);
+   end
+
+end
+
+/* Any time that the player is caught stealing from this critter, Pickup_proc will be called.
+   In here, various things can happen. The most common response is instant hostility which
+   will be remembered. */
+procedure pickup_p_proc begin
+   if (source_obj == dude_obj) then begin
+       set_local_var(LVAR_Hostile,2);
+   end
+end
+
+/* The dialog system is setup and prepares the player to talk to this NPC. Where To Go
+   written by designers are placed in here. Additionally, Reactions are generated and
+   stored which affects player interactions. */
+procedure talk_p_proc begin
+
+
+  	  
+   Evil_Critter:=0;
+   Slavery_Tolerant:=SLAVE_TOLERANT;
+   Karma_Perception:=KARMA_PERCEPTION1;
+
+   CheckKarma;
+
+   GetReaction;
+
+
+       start_gdialog(NAME,self_obj,4,-1,-1);
+       gSay_Start;
+       call Jack_start;
+       gSay_End;
+       end_dialogue;
+
+
+end
+
+procedure timed_event_p_proc begin
+end
+
+/* This procedure gets called only on the death of this NPC. Special things like
+   incrementing the death count for reputation purposes and Enemy Counters are placed
+   in here. */
+procedure destroy_p_proc begin
+
+/* Increment the aligned critter counter*/
+   inc_good_critter
+/* inc_evil_critter */
+/* inc_neutral_critter */
+
+/* Set global_variable for Enemy status*/
+end
+
+/* Look_at_p_proc gets called any time that the player passes the cursor over any object.
+   This should only hold the most cursory of glances for the player. */
+procedure look_at_p_proc begin
+   script_overrides;
+   if (local_var(LVAR_Herebefore) == 0) then
+      display_mstr(100);
+   else
+      display_mstr(101);
+end
+
+/* The player will see more indepth descriptions from this procedure. They are actively
+   looking at the critter and want more information. Things like names can be added here
+   if the critter is known to the player. */
+procedure description_p_proc begin
+   script_overrides;
+   display_mstr(102);
+end
+
+/* Any time a skill is used on a critter this call is made. This can be to give examinations
+   for things like Doctor skill or messages for various other skills. */
+procedure use_skill_on_p_proc begin
+end
+
+/* Should the Player ever cause the NPC too much discomfort that he desires to attack the player,
+   this call will be made. Essentially, it stores the Hostile vaule so that the critter remembers
+   he was once hostile towards the player.*/
+procedure Node998 begin
+   set_local_var(LVAR_Hostile,2);
+end
+
+/* Anytime that there is a need for an ending to dialog, this node is to be called. It will just
+   exit from the dialog system without any reprisals from the NPC. */
+procedure Node999 begin
+debug_msg("LVAR_Herebefore == "+local_var(LVAR_Herebefore));
+if (local_var(LVAR_Herebefore)==0) then
+begin
+set_local_var(LVAR_Herebefore,1);
+end
+end
+
+// Skill checks and miscellaneous procedures
+
+
+
+
+
+// Not lines are allowed to be added below here
+// The Following lines are from the Design Tool
+//~~~~~~~~~~~~~~~~ DESIGN TOOL STARTS HERE
+
+
+// Node Jack_start
+//
+// Notes:
+//
+// Jack will initiate dialogue when the player enters his room.
+
+procedure Jack_start
+begin
+debug_msg("Current node == Jack_start");
+//  [200] "START CONDITION:"
+Reply(200);
+//  [201] "-Player isn't working for Jack.-"
+NOption(201,Jack_unmet,4);
+//  [202] "-Player is working for Jack.-"
+NOption(202,Jack_met,4);
+//  [203] "-Player has completed the town hall quest.-"
+NOption(203,Jack_happy,4);
+end
+
+procedure Jack_unmet
+begin
+debug_msg("Current node == Jack_unmet");
+//  [210] "Well, what do you want?"
+Reply(210);
+//  [211] "Who are you?"
+BOption(211,Jack_impatient,4);
+// NOTE: Speech doesn't always help.
+//  [212] "No, my good sir. The question is, what do YOU want?"
+if (has_skill(dude_obj,SKILL_CONVERSANT)>=50) then 
+BOption(212,Jack_impatient,4);
+// NOTE: Only an option if Warren has told the player about the job.
+//  [213] "I'm " [variable: dude_name] [214] ". Warren said you have a job that needs doing."
+NOption(mstr(213)+dude_name+mstr(214),Jack_job,4);
+// NOTE: Only available if the player has discovered the underground slaver operation.
+//  [215] "I need to speak to you about slavery in Crossroads."
+NOption(215,Jack_slavery,4);
+//  [216] "Ugh ... who you?"
+BOption(216,Jack_stupid,-3);
+// NOTE: The slavers can ask the player to "take care" of Jack, or perhaps it's just senseless violence.
+//  [217] "Just thought I'd say hi before I kill you."
+NOption(217,Node998,4);
+//  [218] "Sorry, wrong room."
+NOption(218,Node999,4);
+end
+
+procedure Jack_impatient
+begin
+debug_msg("Current node == Jack_impatient");
+//  [220] "*he frowns* I don't have time for this. State your business or get out."
+Reply(220);
+// NOTE: Only available if Warren has told the player about the job.
+//  [221] "Warren said something about a job?"
+NOption(221,Jack_job,4);
+// NOTE: Only available if PC has discovered the slavers.
+//  [222] "Are you aware of the slavery in Crossroads?"
+NOption(222,Jack_slavery,4);
+//  [223] "Can you tell me about the town?"
+BOption(223,Jack_crossroadsno,4);
+//  [224] "Fine, I'm leaving."
+NOption(224,Node999,4);
+//  [225] "Why don't you try and MAKE me leave?!"
+NOption(225,Node998,4);
+end
+
+procedure Jack_stupid
+begin
+debug_msg("Current node == Jack_stupid");
+//  [230] "Damn it, how'd this idiot get in here? Look ... YOU GO. *he points to door*"
+Reply(230);
+//  [231] "Me go."
+NOption(231,Node999,-3);
+//  [232] "Me NO go!"
+NOption(232,Node998,-3);
+end
+
+procedure Jack_crossroadsno
+begin
+debug_msg("Current node == Jack_crossroadsno");
+//  [240] "*he rolls his eyes* Talk to Old Rich or someone else with spare time. "
+Reply(240);
+//  [241] "Okay then..."
+NOption(241,Node999,4);
+end
+
+procedure Jack_job
+begin
+debug_msg("Current node == Jack_job");
+//  [250] "*he studies you* What I'm looking for now is a skilled negotiator. Think you fit the bill?"
+Reply(250);
+//  [251] "Sure, I can negotiate. What's the job?"
+NOption(251,Jack_job2,4);
+//  [252] "I'm no fancy talker, but I'll make them see things your way. "
+BOption(252,Jack_job3,4);
+//  [253] "Not my kind of deal. Seeya."
+NOption(253,Node999,4);
+end
+
+procedure Jack_job2
+begin
+debug_msg("Current node == Jack_job2");
+//  [260] "I'll have to see you in action before I trust you with something this important. Let's see ... Booker's Supplies is complaining about the Texas Traders again; something to do with caravan guards this time. You fix it so everyone's happy and I'll know you've got what I need."
+Reply(260);
+//  [261] "Is there more you can tell me?"
+NOption(261,Jack_job4,4);
+//  [262] "Uh, do I get paid for this?"
+NOption(262,Jack_job5,4);
+//  [263] "I'll be back when it's fixed."
+NOption(263,Node999,4);
+//  [264] "On second thought, I'd better pass. Seeya."
+NOption(264,Node999,4);
+end
+
+procedure Jack_job3
+begin
+debug_msg("Current node == Jack_job3");
+//  [270] "*he scowls* That isn't how I do business. Can you negotiate or not?"
+Reply(270);
+//  [271] "Fine, I'll talk to them. What's the job?"
+NOption(271,Jack_job2,4);
+//  [272] "I'm outta here."
+NOption(272,Node999,4);
+end
+
+procedure Jack_job4
+begin
+debug_msg("Current node == Jack_job4");
+//  [280] "Talk to Rachel and Frank, the caravan reps. I told them I'd send someone to settle this."
+Reply(280);
+//  [281] "I'll be back when it's settled."
+NOption(281,Node999,4);
+end
+
+procedure Jack_job5
+begin
+debug_msg("Current node == Jack_job5");
+//  [290] "*he frowns* You get my thanks. Will you do it or not?"
+Reply(290);
+//  [291] "I'll do it."
+NOption(291,Jack_job4,4);
+//  [292] "Not right now. Seeya."
+NOption(292,Node999,4);
+end
+
+procedure Jack_slavery
+begin
+debug_msg("Current node == Jack_slavery");
+//  [300] "*his eyes widen* Slavery?! There's no slavery in MY town, mister."
+if (dude_is_male) then Reply(300); else
+//  [301] "*his eyes widen* Slavery?! There's no slavery in MY town, missy."
+if (dude_is_female) then Reply(301);
+// NOTE: Only available if the PC has killed the slavers.
+//  [302] "Well, not anymore. I found their underground base and wiped them out. "
+GOption(302,Jack_slavery2,4);
+//  [303] "Sorry, but there is. They have an underground base a few miles south of town."
+NOption(303,Jack_slavery3,4);
+end
+
+procedure Jack_slavery2
+begin
+debug_msg("Current node == Jack_slavery2");
+//  [310] "That so? *he studies you* Well, I do believe you're telling the truth. Go see Warren for some compensation ... 1000 caps for ridding Crossroads of such scum. "
+Reply(310);
+//  [311] "Thanks, I'll go see him."
+NOption(311,Node999,4);
+end
+
+procedure Jack_slavery3
+begin
+debug_msg("Current node == Jack_slavery3");
+//  [320] "*he studies you* I do believe you're telling the truth. Damnation! I won't have people being sold like Brahmin here. Listen, if you get rid of these bastards, I'll compensate you for your troubles."
+Reply(320);
+//  [321] "Sounds good. I'll come back when I've shut them down."
+NOption(321,Node999,4);
+//  [322] "Whoa, this is a bit out of my league. I just wanted to let you know."
+NOption(322,Jack_slavery4,4);
+end
+
+procedure Jack_slavery4
+begin
+debug_msg("Current node == Jack_slavery4");
+//  [330] "*he frowns* Look, if you can't handle it, my men and I will deal with the slavers. But you're still coming along to show us the way; I'm not walking into any traps, understand?"
+Reply(330);
+// NOTE: This triggers a fadeout to the slaver base, where combat commences...
+//  [331] "I guess I don't have a choice...(fadeout to slaver base)"
+NOption(331,Jack_slavery5,4);
+end
+
+// Node Jack_slavery5
+//
+// Notes:
+//
+// This is following the battle with the slavers. Jack and his guards will go back to his room when the PC leaves the slaver map.
+
+procedure Jack_slavery5
+begin
+debug_msg("Current node == Jack_slavery5");
+//  [340] "*he grins* That looks like the last of them, eh? Nice to get out of the office. I appreciate your help, and I'll have Warren arrange your payment ... 500 caps for exposing this scum to the light of justice.  "
+Reply(340);
+//  [341] "Thanks, I'll go see Warren."
+NOption(341,Node999,4);
+end
+
+procedure Jack_slavery6
+begin
+debug_msg("Current node == Jack_slavery6");
+//  [350] "*he smiles* Good to hear. I've had Warren arrange for your compensation ... 1000 caps for ridding Crossroads of such scum."
+Reply(350);
+//  [311] "Thanks, I'll go see him."
+NOption(311,Node999,4);
+end
+
+procedure Jack_met
+begin
+debug_msg("Current node == Jack_met");
+//  [360] "What is it?"
+Reply(360);
+// NOTE: Only available if the PC wiped out the slavers.
+//  [361] "I got rid of those slavers."
+NOption(361,Jack_slavery6,4);
+// NOTE: Only available if the PC settled the dispute.
+//  [362] "I took care of that caravan dispute."
+NOption(362,Jack_townhall,4);
+//  [363] "Would you mind telling me a bit about the town?"
+BOption(363,Jack_crossroadsno,4);
+//  [364] "Uh, never mind."
+NOption(364,Node999,4);
+end
+
+procedure Jack_townhall
+begin
+debug_msg("Current node == Jack_townhall");
+//  [370] "I heard about that, good work. You've proven yourself a negotiator, which is what I need. See, I'm going to call a meeting to set up a government for the town. Crossroads is getting too big and I'm getting too old to manage it all, but I won't feel right retiring until some rules are set up to keep things from falling apart. Anyway, I need you to be my representative and keep the meeting running smoothly.  "
+Reply(370);
+//  [371] "Why don't you just run this meeting yourself?"
+NOption(371,Jack_townhall1,4);
+//  [372] "Who's going to be at this meeting?"
+NOption(372,Jack_townhall2,4);
+//  [373] "How's this government supposed to work?"
+NOption(373,Jack_townhall3,4);
+end
+
+procedure Jack_townhall1
+begin
+debug_msg("Current node == Jack_townhall1");
+//  [380] "*he lets out a long sigh and you realize how exhausted he is* Because I'm sick of it, that's why. I've had enough of wheeling and dealing. Besides, if I'm there it won't look like I'm willing to give up control, which is the whole point."
+Reply(380);
+//  [381] "Okay. Who's coming to this meeting?"
+NOption(381,Jack_townhall1b,4);
+//  [382] "Okay, but how is this new government supposed to work?"
+NOption(382,Jack_townhall1c,4);
+end
+
+procedure Jack_townhall1b
+begin
+debug_msg("Current node == Jack_townhall1b");
+//  [390] "*he glances at his desk* There'll be ten others: Frank from Texas Traders, Rachel from Booker's Supplies, Christopher from Sunnie & Tash, Mark from Springwater Supplies, Arnold from Rusty Springs Rawhide, Carol from Liberty Caravans, Steve from Crossroads Meat, Ray from General Pharmaceuticals, Clarissa from the Caravan Guards, and Marty of Marty's Outback Caravan Supplies representing the local merchants. You're the tie-breaker."
+Reply(390);
+//  [391] "Wow, okay. But how is this new government supposed to work?"
+NOption(391,Jack_townhall1e,4);
+end
+
+procedure Jack_townhall1c
+begin
+debug_msg("Current node == Jack_townhall1c");
+//  [400] "*he chuckles* That's a good question, but I don't have the answer. They'll have a council of some sort ... hopefully once you get that set up, the rest can be sorted out. "
+Reply(400);
+//  [401] "Well, who's coming to the meeting?"
+NOption(401,Jack_townhall1d,4);
+end
+
+procedure Jack_townhall1d
+begin
+debug_msg("Current node == Jack_townhall1d");
+//  [390] "*he glances at his desk* There'll be ten others: Frank from Texas Traders, Rachel from Booker's Supplies, Christopher from Sunnie & Tash, Mark from Springwater Supplies, Arnold from Rusty Springs Rawhide, Carol from Liberty Caravans, Steve from Crossroads Meat, Ray from General Pharmaceuticals, Clarissa from the Caravan Guards, and Marty of Marty's Outback Caravan Supplies representing the local merchants. You're the tie-breaker."
+Reply(390);
+//  [410] "I see."
+NOption(410,Jack_townhall4,4);
+end
+
+procedure Jack_townhall1e
+begin
+debug_msg("Current node == Jack_townhall1e");
+//  [420] "*he chuckles* That's a good question, but I don't have the answer. They'll have a council of some sort ... hopefully once you get that set up, the rest can be sorted out."
+Reply(420);
+//  [410] "I see."
+NOption(410,Jack_townhall4,4);
+end
+
+procedure Jack_townhall2
+begin
+debug_msg("Current node == Jack_townhall2");
+//  [430] "*he glances at his desk* There'll be ten others: Frank from Texas Traders, Rachel from Booker's Supplies, Christopher from Sunnie & Tash, Mark from Springwater Supplies, Arnold from Rusty Springs Rawhide, Carol from Liberty Caravans, Steve from Crossroads Meat, Ray from General Pharmaceuticals, Clarissa from the Caravan Guards, and Marty of Marty's Outback Caravan Supplies representing the local merchants. You're the tie-breaker. "
+Reply(430);
+//  [431] "Wow, okay. But why don't you just run this meeting yourself?"
+NOption(431,Jack_townhall2b,4);
+//  [432] "I see. But how's this new government supposed to work?"
+NOption(432,Jack_townhall2c,4);
+end
+
+procedure Jack_townhall2b
+begin
+debug_msg("Current node == Jack_townhall2b");
+//  [380] "*he lets out a long sigh and you realize how exhausted he is* Because I'm sick of it, that's why. I've had enough of wheeling and dealing. Besides, if I'm there it won't look like I'm willing to give up control, which is the whole point."
+Reply(380);
+//  [440] "Okay. But how is this new government supposed to work?"
+NOption(440,Jack_townhall2d,4);
+end
+
+procedure Jack_townhall2c
+begin
+debug_msg("Current node == Jack_townhall2c");
+//  [400] "*he chuckles* That's a good question, but I don't have the answer. They'll have a council of some sort ... hopefully once you get that set up, the rest can be sorted out. "
+Reply(400);
+//  [450] "But why don't you just run the meeting yourself?"
+NOption(450,Jack_townhall2e,4);
+end
+
+procedure Jack_townhall2d
+begin
+debug_msg("Current node == Jack_townhall2d");
+//  [400] "*he chuckles* That's a good question, but I don't have the answer. They'll have a council of some sort ... hopefully once you get that set up, the rest can be sorted out. "
+Reply(400);
+//  [410] "I see."
+NOption(410,Jack_townhall4,4);
+end
+
+procedure Jack_townhall2e
+begin
+debug_msg("Current node == Jack_townhall2e");
+//  [380] "*he lets out a long sigh and you realize how exhausted he is* Because I'm sick of it, that's why. I've had enough of wheeling and dealing. Besides, if I'm there it won't look like I'm willing to give up control, which is the whole point."
+Reply(380);
+//  [410] "I see."
+NOption(410,Jack_townhall4,4);
+end
+
+procedure Jack_townhall3
+begin
+debug_msg("Current node == Jack_townhall3");
+//  [400] "*he chuckles* That's a good question, but I don't have the answer. They'll have a council of some sort ... hopefully once you get that set up, the rest can be sorted out. "
+Reply(400);
+//  [450] "But why don't you just run the meeting yourself?"
+NOption(450,Jack_townhall3b,4);
+//  [480] "Who's coming to this meeting?"
+NOption(480,Jack_townhall3c,4);
+end
+
+procedure Jack_townhall3b
+begin
+debug_msg("Current node == Jack_townhall3b");
+//  [380] "*he lets out a long sigh and you realize how exhausted he is* Because I'm sick of it, that's why. I've had enough of wheeling and dealing. Besides, if I'm there it won't look like I'm willing to give up control, which is the whole point."
+Reply(380);
+//  [490] "Okay. Who's supposed to come to this meeting?"
+NOption(490,Jack_townhall3e,4);
+end
+
+procedure Jack_townhall3c
+begin
+debug_msg("Current node == Jack_townhall3c");
+//  [390] "*he glances at his desk* There'll be ten others: Frank from Texas Traders, Rachel from Booker's Supplies, Christopher from Sunnie & Tash, Mark from Springwater Supplies, Arnold from Rusty Springs Rawhide, Carol from Liberty Caravans, Steve from Crossroads Meat, Ray from General Pharmaceuticals, Clarissa from the Caravan Guards, and Marty of Marty's Outback Caravan Supplies representing the local merchants. You're the tie-breaker."
+Reply(390);
+//  [500] "But why don't you just run this meeting?"
+NOption(500,Jack_townhall3d,4);
+end
+
+procedure Jack_townhall3d
+begin
+debug_msg("Current node == Jack_townhall3d");
+//  [380] "*he lets out a long sigh and you realize how exhausted he is* Because I'm sick of it, that's why. I've had enough of wheeling and dealing. Besides, if I'm there it won't look like I'm willing to give up control, which is the whole point."
+Reply(380);
+//  [410] "I see."
+NOption(410,Jack_townhall4,4);
+end
+
+procedure Jack_townhall3e
+begin
+debug_msg("Current node == Jack_townhall3e");
+//  [390] "*he glances at his desk* There'll be ten others: Frank from Texas Traders, Rachel from Booker's Supplies, Christopher from Sunnie & Tash, Mark from Springwater Supplies, Arnold from Rusty Springs Rawhide, Carol from Liberty Caravans, Steve from Crossroads Meat, Ray from General Pharmaceuticals, Clarissa from the Caravan Guards, and Marty of Marty's Outback Caravan Supplies representing the local merchants. You're the tie-breaker."
+Reply(390);
+//  [410] "I see."
+NOption(410,Jack_townhall4,4);
+end
+
+procedure Jack_townhall4
+begin
+debug_msg("Current node == Jack_townhall4");
+//  [530] "*he leans back* I know it's a big job, but I think you're the best one to do it. And you'll have the gratitude of this whole town if you pull it off. Let me know when you're ready for the meeting. "
+Reply(530);
+//  [531] "I'll be back when I'm ready."
+NOption(531,Node999,4);
+//  [532] "I'm ready now (fadeout to town hall)"
+NOption(532,Jack_townhall5,4);
+end
+
+// Node Jack_townhall5
+//
+// Notes:
+//
+// After the meeting (assuming success)...
+
+procedure Jack_townhall5
+begin
+debug_msg("Current node == Jack_townhall5");
+//  [540] "*Jack looks ten years younger* You did it! Hot damn, now I can start retiring. All of Crossroads owes you, " [variable: dude_name] [541] ", and don't think they won't remember it. As for me ... well, hell, now that you've freed me up, I shouldn't need this darling anymore. *he hands you his .223 pistol* She got me through a lot of tight spots over the years, and I trust she'll do the same for you. Thanks again, friend."
+Reply(mstr(540)+dude_name+mstr(541));
+//  [542] "Thanks, Jack! Be seeing you."
+NOption(542,Node999,4);
+end
+
+procedure Jack_happy
+begin
+debug_msg("Current node == Jack_happy");
+//  [550] "*Jack smiles* Good to see you, " [variable: dude_name] [551] ". What can I do for you?"
+Reply(mstr(550)+dude_name+mstr(551));
+//  [552] "Hi Jack, got any more work?"
+NOption(552,Jack_happy2,4);
+//  [553] "I'd like to know more about you, Jack."
+NOption(553,Jack_history,4);
+//  [554] "Could you tell me about Crossroads, Jack?"
+NOption(554,Jack_crossroadsyes,4);
+// NOTE: Only available when the PC has evidence incriminating the UT.
+//  [555] "Jack, I need to talk to you about the Unified Traders."
+NOption(555,Jack_UT,4);
+// NOTE: Only available if the PC has talked to Brahmin farmers about the rustling (if we even want to include this).
+//  [556] "Jack, I need to talk to you about Brahmin rustling."
+NOption(556,Jack_rustling,4);
+//  [557] "Just stopping by to say hi, Jack."
+NOption(557,Node999,4);
+end
+
+procedure Jack_happy2
+begin
+debug_msg("Current node == Jack_happy2");
+//  [560] "*he chuckles* I'm retiring, remember. Check with Warren."
+Reply(560);
+//  [561] "Okay. Say, I'd like to hear more about you."
+NOption(561,Jack_history,4);
+//  [562] "Okay. Would you mind telling me about Crossroads?"
+NOption(562,Jack_crossroadsyes,4);
+//  [563] "All right, I'll do that. See you later, Jack."
+NOption(563,Node999,4);
+end
+
+procedure Jack_history
+begin
+debug_msg("Current node == Jack_history");
+//  [570] "*he blinks* Me? Well, ah, there's not much to tell. Grew up on a Lone Star ranch, took over when the old man died, ran Brahmin for  many years, then brought my family here fifteen years ago and set up Crossroads."
+Reply(570);
+//  [571] "What can you tell me about the town?"
+NOption(571,Jack_crossroadsyes,4);
+//  [572] "What made you leave Lone Star?"
+NOption(572,Jack_history2,4);
+//  [573] "Tell me about your family."
+NOption(573,Jack_family,4);
+//  [574] "Tell me about your travels."
+NOption(574,Jack_travels,4);
+end
+
+procedure Jack_crossroadsyes
+begin
+debug_msg("Current node == Jack_crossroadsyes");
+//  [580] "What do you want to know? Fifteen years ago I set up this town, and blah blah blah. I'll have more to say when my dialogue writer does more work."
+Reply(580);
+//  [581] "Okay."
+NOption(581,Node999,4);
+//  [582] "Can you tell me about your family?"
+NOption(582,Jack_family,4);
+//  [583] "Can you tell me about your travels?"
+NOption(583,Jack_travels,4);
+end
+
+procedure Jack_history2
+begin
+debug_msg("Current node == Jack_history2");
+//  [590] "*he sighs* Well, there a few reasons. The deathclaw attacks were getting worse, my landlord was getting greedy, and my wife died. Felt like I needed a change after that.  "
+Reply(590);
+//  [591] "What's a deathclaw?"
+NOption(591,Jack_deathclaw,4);
+//  [592] "May I ask about your wife?"
+NOption(592,Jack_wife,4);
+//  [593] "Can you tell me about Crossroads?"
+NOption(593,Jack_crossroadsyes,4);
+//  [594] "Bye"
+NOption(594,Node999,4);
+end
+
+procedure Jack_family
+begin
+debug_msg("Current node == Jack_family");
+//  [600] "Family? It's just me and my boys, Lawrence and Warren. My wife Meg died years ago."
+Reply(600);
+//  [601] "May I ask about Meg?"
+NOption(601,Jack_wife,4);
+//  [602] "Tell me about Lawrence."
+NOption(602,Jack_lawrence,4);
+//  [603] "Tell me about Warren."
+NOption(603,Jack_warren,4);
+//  [604] "That's it for now. Seeya."
+NOption(604,Node999,4);
+end
+
+procedure Jack_travels
+begin
+debug_msg("Current node == Jack_travels");
+//  [610] "Oh, I've been all over. When my dialogue writer does more work, I'll tell you about it."
+Reply(610);
+//  [582] "Can you tell me about your family?"
+NOption(582,Jack_family,4);
+//  [223] "Can you tell me about the town?"
+NOption(223,Jack_crossroadsyes,4);
+//  [581] "Okay."
+NOption(581,Node999,4);
+end
+
+procedure Jack_wife
+begin
+debug_msg("Current node == Jack_wife");
+//  [620] "*his smile fades* I don't want to talk about her."
+Reply(620);
+//  [621] "Jack, I think it would do you some good to share your feelings."
+NOption(621,Jack_wife2,4);
+//  [622] "I understand. Can I ask you about Lawrence?"
+NOption(622,Jack_lawrence,4);
+//  [623] "I understand. Can I ask you about Warren?"
+NOption(623,Jack_warren,4);
+//  [624] "Sorry, I'll let you be now. Seeya."
+NOption(624,Node999,4);
+end
+
+procedure Jack_wife2
+begin
+debug_msg("Current node == Jack_wife2");
+//  [630] "Share my feelings?! Just drop it."
+if (dude_is_male) then Reply(630); else
+//  [631] "I appreciate the thought, but it'll just open old wounds that took a long time to heal over."
+if (dude_is_female) then Reply(631);
+//  [632] "Okay. Can I ask you about Lawrence?"
+NOption(632,Jack_lawrence,4);
+//  [633] "Okay. Can I ask you about Warren?"
+NOption(633,Jack_warren,4);
+//  [634] "Okay, I'll be seeing you then."
+NOption(634,Node999,4);
+end
+
+procedure Jack_lawrence
+begin
+debug_msg("Current node == Jack_lawrence");
+//  [640] "Lawrence? He's my eldest, a tough boy. *he frowns* Too tough in some ways ... anyway, I'm glad he wasn't interested in taking over."
+Reply(640);
+//  [641] "I'll ask you about The Club and stuff when the dialogue writer does more work."
+NOption(641,Node999,4);
+//  [642] "What about Warren?"
+NOption(642,Jack_warren,4);
+end
+
+procedure Jack_warren
+begin
+debug_msg("Current node == Jack_warren");
+//  [650] "Warren?  He's a good boy. * he leans closer* Between you and me, though, he's a bit naive ... I'm glad he won't be filling my shoes. I don't like his association with those Unified Traders."
+Reply(650);
+//  [651] "What can you tell me about the Unified Traders?"
+NOption(651,Jack_UT,4);
+//  [652] "What about Lawrence?"
+NOption(652,Jack_lawrence,4);
+end
+
+procedure Jack_deathclaw
+begin
+debug_msg("Current node == Jack_deathclaw");
+//  [660] "You haven't seen a deathclaw yet? Count yourself fortunate then. They're nasty beasts and no mistake."
+Reply(660);
+//  [582] "Can you tell me about your family?"
+NOption(582,Jack_family,4);
+//  [223] "Can you tell me about the town?"
+NOption(223,Jack_crossroadsyes,4);
+//  [661] "Bye."
+NOption(661,Node999,4);
+end
+
+procedure Jack_UT
+begin
+debug_msg("Current node == Jack_UT");
+//  [670] "There's something not right with that organization. Can't put my finger on it, but I'll have more to say when the dialogue writer does more work."
+Reply(670);
+//  [671] "I've uncovered evidence that Salvation is pulling the strings behind the UT!"
+NOption(671,Jack_UT2,4);
+//  [581] "Okay."
+NOption(581,Node999,4);
+end
+
+procedure Jack_UT2
+begin
+debug_msg("Current node == Jack_UT2");
+//  [680] "Terrific, but let's wait for the dialogue writer."
+Reply(680);
+//  [681] "Fine, fine."
+NOption(681,Node999,4);
+end
+
+procedure Jack_rustling
+begin
+debug_msg("Current node == Jack_rustling");
+//  [690] "I ain't saying a damn thing about Brahmin rustling until the dialogue writer writes it."
+Reply(690);
+//  [581] "Okay."
+NOption(581,Node999,4);
+end
+
+
+
+//xxxxxxxxxxxxxxxxxxxx

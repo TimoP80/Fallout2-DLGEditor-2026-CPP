@@ -142,8 +142,15 @@ struct DialogueScene::NodeView : public QGraphicsItem
     QPointF outputPortScenePos() const;
     QPointF inputPortScenePos() const;
 
+    //! Height of the box: it grows with the number of player options
+    qreal nodeHeight() const;
+
+    //! Tell the scene that the box size changed, then repaint
+    void refreshGeometry();
+
     static constexpr qreal Width = 240.0;
-    static constexpr qreal Height = 130.0;
+    static constexpr qreal Height = 130.0;         //!< Height without options
+    static constexpr qreal OptionRowHeight = 17.0; //!< One player option line
 
     DialogueScene* m_scene{nullptr};
     QSharedPointer<Node> m_node;

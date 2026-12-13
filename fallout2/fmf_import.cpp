@@ -19,6 +19,7 @@ struct OptionData
     QString notes;
     QString conditions;
     QStringList requirements;
+    PlayerOption::Reaction reaction{PlayerOption::Reaction::Neutral};
 };
 
 //! One node as read from the file
@@ -29,7 +30,16 @@ struct NodeData
     QString npcText;
     QString femaleText;
     QStringList extras;
+    QVector<SkillCheck> skillChecks;
     QVector<OptionData> options;
+};
+
+//! One float node as read from the file
+struct FloatNodeData
+{
+    QString name;
+    QString notes;
+    QStringList messages;
 };
 
 //! A whole .fmf file in plain data
@@ -42,6 +52,7 @@ struct DialogueData
     QString knownDesc;
     QString detailedDesc;
     QVector<NodeData> nodes;
+    QVector<FloatNodeData> floatNodes;
 };
 
 //! One token of the .fmf text
@@ -126,7 +137,7 @@ private:
     {
         return c == QChar('{') || c == QChar('}') || c == QChar(',')
             || c == QChar('=') || c == QChar('<') || c == QChar('>')
-            || c == QChar('!');
+            || c == QChar('!') || c == QChar(';');
     }
 
     Token read()
@@ -252,6 +263,8 @@ public:
             const QString key = token.text.toLower();
             if (key == QStringLiteral("node")) {
                 parseNode();
+            } else if (key == QStringLiteral("floatnode")) {
+                parseFloatNode();
             } else if (key == QStringLiteral("npcname")) {
                 m_lexer.take();
                 m_data.npcName = takeString(key);
@@ -291,6 +304,7 @@ private:
     {
         const QString key = word.toLower();
         return key == QStringLiteral("node")
+            || key == QStringLiteral("floatnode")
             || key == QStringLiteral("npcname")
             || key == QStringLiteral("location")
             || key == QStringLiteral("description")
@@ -361,6 +375,9 @@ private:
                 return parts.join(QChar(' '));
             }
             if (token.type == Token::Punct) {
+                if (token.text == QStringLiteral(";")) {
+                    continue;
+                }
                 if (token.text == QStringLiteral("{")) {
                     ++depth;
                     parts << token.text;
@@ -378,6 +395,132 @@ private:
             parts << token.text;
         }
         return parts.join(QChar(' ')).trimmed();
+    }
+
+    //! Drop the "=" and ">" of a "=>" arrow in front of a target name
+    static QString stripArrows(QString value)
+    {
+        while (!value.isEmpty()
+               && (value.startsWith(QChar('=')) || value.startsWith(QChar('>'))
+                   || value.startsWith(QChar(' ')))) {
+            value.remove(0, 1);
+        }
+        return value.trimmed();
+    }
+
+    //! Read one `define_skill_check Name { ... }` block
+    SkillCheck parseSkillCheck()
+    {
+        SkillCheck check;
+        const Token& nameToken = m_lexer.peek();
+        if (nameToken.type == Token::Word || nameToken.type == Token::String) {
+            check.name = m_lexer.take().text.trimmed();
+        }
+
+        if (!isPunct(QChar('{'))) {
+            m_warnings << QStringLiteral("Skill check '%1' has no body.").arg(check.name);
+            return check;
+        }
+        m_lexer.take();
+
+        while (true) {
+            const Token token = m_lexer.take();
+            if (token.type == Token::End) {
+                m_warnings << QStringLiteral("Unexpected end of file in skill check %1.")
+                                  .arg(check.name);
+                break;
+            }
+            if (token.type == Token::Punct) {
+                if (token.text == QStringLiteral("}")) {
+                    break;
+                }
+                continue;
+            }
+
+            const QString key = token.text.toLower();
+
+            // Take the value of the key, up to the next ";" or the end of the block
+            QStringList values;
+            while (true) {
+                const Token& next = m_lexer.peek();
+                if (next.type == Token::End) {
+                    break;
+                }
+                if (next.type == Token::Punct
+                    && (next.text == QStringLiteral(";") || next.text == QStringLiteral("}"))) {
+                    break;
+                }
+                values << m_lexer.take().text;
+            }
+            if (isPunct(QChar(';'))) {
+                m_lexer.take();
+            }
+
+            if (key == QStringLiteral("skill_num")) {
+                check.skillNumber = values.join(QChar(' ')).toInt();
+            } else if (key == QStringLiteral("difficulty_modifier")) {
+                check.difficultyModifier = values.join(QChar(' ')).toInt();
+            } else if (key == QStringLiteral("onsuccess")) {
+                check.successTarget = stripArrows(values.join(QChar(' ')));
+            } else if (key == QStringLiteral("onfailure")) {
+                check.failureTarget = stripArrows(values.join(QChar(' ')));
+            }
+        }
+
+        return check;
+    }
+
+    void parseFloatNode()
+    {
+        m_lexer.take(); // "Floatnode"
+
+        FloatNodeData node;
+        const Token& nameToken = m_lexer.peek();
+        if (nameToken.type == Token::Word || nameToken.type == Token::String) {
+            node.name = m_lexer.take().text.trimmed();
+        } else {
+            m_warnings << QStringLiteral("A float node has no name; it is skipped.");
+            return;
+        }
+
+        // Attributes before the body: notes
+        while (true) {
+            const Token& token = m_lexer.peek();
+            if (token.type == Token::End) {
+                m_warnings << QStringLiteral("Unexpected end of file in float node %1.")
+                                  .arg(node.name);
+                return;
+            }
+            if (token.type == Token::Punct && token.text == QStringLiteral("{")) {
+                break;
+            }
+            if (token.type == Token::Word
+                && token.text.compare(QStringLiteral("notes"), Qt::CaseInsensitive) == 0) {
+                m_lexer.take();
+                node.notes = takeString(QStringLiteral("notes"));
+                continue;
+            }
+            m_lexer.take();
+        }
+
+        m_lexer.take(); // "{"
+
+        while (true) {
+            const Token token = m_lexer.take();
+            if (token.type == Token::End) {
+                m_warnings << QStringLiteral("Unexpected end of file in float node %1.")
+                                  .arg(node.name);
+                break;
+            }
+            if (token.type == Token::Punct && token.text == QStringLiteral("}")) {
+                break;
+            }
+            if (token.type == Token::String) {
+                node.messages << token.text;
+            }
+        }
+
+        m_data.floatNodes.append(node);
     }
 
     void parseNode()
@@ -418,6 +561,11 @@ private:
                 }
                 if (m_lexer.peek().type == Token::Word) {
                     m_lexer.take();
+                }
+            } else if (key == QStringLiteral("define_skill_check")) {
+                const SkillCheck check = parseSkillCheck();
+                if (!check.name.isEmpty()) {
+                    node.skillChecks.append(check);
                 }
             } else if (key == QStringLiteral("define_skill_checks")) {
                 QString checkName;
@@ -513,7 +661,19 @@ private:
                     }
                     const Token value = m_lexer.take();
                     if (value.type == Token::Word || value.type == Token::String) {
-                        option.requirements << QStringLiteral("%1=%2").arg(rawKey, value.text);
+                        if (key == QStringLiteral("reaction")) {
+                            // The editor has a reaction field, so the value goes into the model
+                            const QString name = value.text.toUpper();
+                            if (name.contains(QStringLiteral("GOOD"))) {
+                                option.reaction = PlayerOption::Reaction::Good;
+                            } else if (name.contains(QStringLiteral("BAD"))) {
+                                option.reaction = PlayerOption::Reaction::Bad;
+                            } else {
+                                option.reaction = PlayerOption::Reaction::Neutral;
+                            }
+                        } else {
+                            option.requirements << QStringLiteral("%1=%2").arg(rawKey, value.text);
+                        }
                     } else {
                         m_warnings << QStringLiteral("Node %1 has an option attribute '%2' without a value.")
                                           .arg(node.name, key);
@@ -630,13 +790,24 @@ FmfImportResult FmfImporter::importText(DialogueModel* model, const QString& tex
         result.error = QStringLiteral("The file could not be read.");
         return result;
     }
-    if (data.nodes.isEmpty()) {
+    if (data.nodes.isEmpty() && data.floatNodes.isEmpty()) {
         result.error = QStringLiteral(
-            "The file has no dialogue nodes. It may contain only float nodes or events.");
+            "The file has no dialogue nodes. It may contain only events or custom code.");
         return result;
     }
 
     model->clear();
+
+    QVector<FloatNode> floats;
+    for (const FloatNodeData& floatData : data.floatNodes) {
+        FloatNode floatNode;
+        floatNode.name = floatData.name;
+        floatNode.notes = floatData.notes;
+        floatNode.messages = floatData.messages;
+        floats.append(floatNode);
+    }
+    model->setFloatNodes(floats);
+    result.floatNodeCount = floats.size();
 
     const QString speaker = data.npcName.trimmed().isEmpty()
         ? QStringLiteral("NPC")
@@ -665,10 +836,12 @@ FmfImportResult FmfImporter::importText(DialogueModel* model, const QString& tex
         node->setSpeaker(speaker);
         node->setDialogueText(nodeData.npcText);
         node->setComments(buildComments(nodeData));
+        node->setSkillChecks(nodeData.skillChecks);
 
         for (const OptionData& optionData : nodeData.options) {
             PlayerOption option;
             option.text = optionData.text;
+            option.reaction = optionData.reaction;
 
             if (optionData.link.compare(QStringLiteral("done"), Qt::CaseInsensitive) == 0) {
                 option.targetType = PlayerOption::TargetType::EndDialogue;
@@ -690,14 +863,23 @@ FmfImportResult FmfImporter::importText(DialogueModel* model, const QString& tex
         model->addNode(node);
     }
 
-    // Report links that do not point at any node
+    // A skill check name is a valid option target, so collect the check names first
+    QSet<QString> skillNames;
+    for (const QSharedPointer<Node>& node : model->allNodes()) {
+        for (const SkillCheck& check : node->skillChecks()) {
+            skillNames.insert(check.name);
+        }
+    }
+
+    // Report links that do not point at any node or skill check
     int missingLinks = 0;
     for (const QSharedPointer<Node>& node : model->allNodes()) {
         for (const PlayerOption& option : node->playerOptions()) {
             if (option.targetType != PlayerOption::TargetType::Node) {
                 continue;
             }
-            if (!model->hasNode(option.targetNodeId)) {
+            if (!model->hasNode(option.targetNodeId)
+                && !skillNames.contains(option.targetNodeId)) {
                 ++missingLinks;
                 if (missingLinks <= 20) {
                     result.warnings << QStringLiteral("Node '%1' links to missing node '%2'.")

@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VaultScript legacy plugin API</title>
+<meta name="description" content="Reference for the legacy VaultScript plugin API version 1. The editor still loads these plugins.">
+<link rel="stylesheet" href="plugin-api.css">
+</head>
+<body>
+
+<header class="page-head">
+  <p class="eyebrow">VaultScript 1.1.0 &middot; legacy</p>
+  <h1>Plugin API, version 1</h1>
+  <p class="lead">
+    This is the old plugin API. It changes text only. The editor still loads
+    these plugins through an adapter, so old DLLs keep working.
+    New plugins should use the <a href="plugin-api.html">version 2 API</a>.
+  </p>
+  <p class="meta">
+    API version <strong>1</strong> &middot;
+    Header <code>plugin/f2_plugin.h</code> &middot;
+    Menu <em>Tools &gt; Plugins</em> &middot;
+    <a href="plugin-api.html">Version 2 reference</a>
+  </p>
+</header>
+
+<nav class="toc" aria-label="Contents">
+  <h2>Contents</h2>
+  <p class="toc-link"><a href="plugin-api.html">Version 2 API reference</a></p>
+  <ol>
+    <li><a href="#what">What a plugin does</a></li>
+    <li><a href="#folders">Where the editor finds plugins</a></li>
+    <li><a href="#calls">How the editor calls a plugin</a></li>
+    <li><a href="#api">The API</a></li>
+    <li><a href="#info">The plugin info struct</a></li>
+    <li><a href="#scope">Scope flags</a></li>
+    <li><a href="#memory">Text and memory rules</a></li>
+    <li><a href="#build">Build a plugin</a></li>
+    <li><a href="#example">A minimal plugin</a></li>
+    <li><a href="#sample">The example plugin</a></li>
+    <li><a href="#install">Test and install</a></li>
+    <li><a href="#errors">Error messages</a></li>
+    <li><a href="#safety">Safety and compatibility</a></li>
+    <li><a href="#limits">Limits of the legacy adapter</a></li>
+  </ol>
+</nav>
+
+<main>
+
+<section id="what">
+  <h2>1. What a plugin does</h2>
+  <p>
+    A plugin reads one piece of text and returns new text.
+    It can change three kinds of text:
+  </p>
+  <ul>
+    <li>the dialogue text of a node,</li>
+    <li>the comments of a node,</li>
+    <li>the text of a player option.</li>
+  </ul>
+  <p>
+    A plugin cannot add nodes, remove nodes, change links, or start combat.
+    It only changes text that is already in the project.
+  </p>
+  <div class="note">
+    <p class="note-title">Note</p>
+    <p>
+      A plugin is native code. It runs inside the editor and has the same
+      access as the editor. Use only plugins that you trust, or that you
+      built yourself.
+    </p>
+  </div>
+</section>
+
+<section id="folders">
+  <h2>2. Where the editor finds plugins</h2>
+  <p>The editor loads every <code>.dll</code> file in these folders, in this order:</p>
+  <ol>
+    <li><code>dialogue-plugins</code> next to the editor exe.
+      A normal install puts this at
+      <code>C:\Program Files\VaultScript\dialogue-plugins</code>.</li>
+    <li><code>dialogue-plugins</code> one level above the editor folder.</li>
+    <li><code>dialogue-plugins</code> in your user app data folder:
+      <code>%LOCALAPPDATA%\Codebuff ModTools\VaultScript\dialogue-plugins</code>.</li>
+  </ol>
+  <p>
+    Inside each folder the files load in file-name order.
+    The editor creates the folders when they do not exist.
+  </p>
+  <p>
+    Use <em>Tools &gt; Plugins</em> to see the loaded plugins and to run one.
+    Use <em>Reload Plugins</em> after you copy a new DLL, and
+    <em>Open Plugin Folder</em> to find the first folder.
+  </p>
+  <p>
+    A DLL that does not load does not stop the other plugins.
+    The editor reports the problem in the plugin dialog.
+  </p>
+</section>
+
+<section id="calls">
+  <h2>3. How the editor calls a plugin</h2>
+  <p>When the user picks a plugin from the menu, the editor does these steps:</p>
+  <ol>
+    <li>Load the DLL and find the five exported functions.</li>
+    <li>Call <code>f2_plugin_init()</code>. A result other than 0 rejects the plugin.</li>
+    <li>Call <code>f2_plugin_info()</code> and read the version and the scope.</li>
+    <li>Check <code>api_version</code>. A different version rejects the plugin.</li>
+    <li>For each node, and only for the text in the scope:
+      call <code>f2_plugin_transform()</code>.
+      A returned pointer replaces the text. A null pointer keeps the old text.</li>
+    <li>Free each returned buffer with <code>f2_plugin_free()</code>.</li>
+  </ol>
+  <p>
+    The editor calls the plugin once for each text field, in this order for
+    each node: dialogue text, comments, then each player option.
+    Keep the plugin fast, because a large project calls it many times.
+  </p>
+  <p>
+    The editor compares the result with the old text.
+    Only a different text counts as a change and is written back.
+  </p>
+</section>
+
+<section id="api">
+  <h2>4. The API</h2>
+  <p>
+    Include <code>f2_plugin.h</code> and define <code>F2_PLUGIN_EXPORTS</code>
+    before the include in your implementation file. The header then marks each
+    function with <code>__declspec(dllexport)</code> and C linkage.
+    The editor finds the functions by these exact names.
+  </p>
+
+  <div class="signature">
+    <p class="sig-name">f2_plugin_info</p>
+    <pre><code>const F2PluginInfo* f2_plugin_info(void);</code></pre>
+    <p>
+      Returns the plugin description. The pointer must stay valid while the
+      DLL is loaded, so a pointer to a static object is the usual choice.
+      The editor copies the strings at load time.
+    </p>
+  </div>
+
+  <div class="signature">
+    <p class="sig-name">f2_plugin_init</p>
+    <pre><code>int f2_plugin_init(void);</code></pre>
+    <p>
+      Called once, each time the DLL loads. Return <code>0</code> to start.
+      Return any other value to refuse. The editor then does not list the plugin.
+    </p>
+  </div>
+
+  <div class="signature">
+    <p class="sig-name">f2_plugin_alloc</p>
+    <pre><code>void* f2_plugin_alloc(std::size_t size);</code></pre>
+    <p>
+      Allocates a buffer for new text. Use the same allocator family as
+      <code>f2_plugin_free</code>. <code>std::malloc</code> and
+      <code>std::free</code> are a correct pair.
+    </p>
+  </div>
+
+  <div class="signature">
+    <p class="sig-name">f2_plugin_free</p>
+    <pre><code>void f2_plugin_free(void* pointer);</code></pre>
+    <p>
+      Frees a buffer that <code>f2_plugin_transform</code> returned.
+      The editor calls this function for every returned pointer.
+      A null pointer must be safe to pass.
+    </p>
+  </div>
+
+  <div class="signature">
+    <p class="sig-name">f2_plugin_transform</p>
+    <pre><code>const char* f2_plugin_transform(const char* text);</code></pre>
+    <p>
+      Changes one piece of text.
+      <code>text</code> is never null, and it can be empty.
+      The text is UTF-8.
+    </p>
+    <p>
+      Return a buffer from <code>f2_plugin_alloc</code> that holds the new
+      UTF-8 text and a null terminator. The editor frees that buffer with
+      <code>f2_plugin_free</code>.
+    </p>
+    <p>
+      Return <code>nullptr</code> when the text must not change.
+      Do not return the input pointer, and do not modify the input buffer.
+    </p>
+  </div>
+
+  <div class="note">
+    <p class="note-title">Exact symbol names</p>
+    <p>
+      The editor loads the five functions by name with
+      <code>QLibrary::resolve()</code>. Build the library as a module
+      (<code>MODULE</code> in CMake) and keep C linkage.
+      A C++ mangled name does not load.
+    </p>
+  </div>
+</section>
+
+<section id="info">
+  <h2>5. The plugin info struct</h2>
+  <p>The editor reads this struct once, after the DLL loads.</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Field</th><th>Type</th><th>Meaning</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>api_version</code></td><td><code>int</code></td>
+          <td>Must be <code>F2_PLUGIN_API_VERSION</code>, which is 1.</td>
+        </tr>
+        <tr>
+          <td><code>id</code></td><td><code>const char*</code></td>
+          <td>Stable ID, for example <code>com.example.tidy_text</code>.
+            Do not change it between versions.</td>
+        </tr>
+        <tr>
+          <td><code>name</code></td><td><code>const char*</code></td>
+          <td>Short name for the plugin list, for example <code>Tidy Text</code>.
+            When it is empty, the editor uses the DLL file name.</td>
+        </tr>
+        <tr>
+          <td><code>version</code></td><td><code>const char*</code></td>
+          <td>Your plugin version, for example <code>1.0.0</code>.</td>
+        </tr>
+        <tr>
+          <td><code>author</code></td><td><code>const char*</code></td>
+          <td>Author name.</td>
+        </tr>
+        <tr>
+          <td><code>description</code></td><td><code>const char*</code></td>
+          <td>One or two sentences for the plugin list.</td>
+        </tr>
+        <tr>
+          <td><code>action_label</code></td><td><code>const char*</code></td>
+          <td>Text of the menu entry, for example
+            <code>Tidy Text (clean up spaces)</code>.
+            When it is empty, the editor uses <code>name</code>.</td>
+        </tr>
+        <tr>
+          <td><code>scope</code></td><td><code>unsigned int</code></td>
+          <td>Bit flags that say which text the plugin wants to change.
+            See the next section.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    A null string is read as an empty string. All strings are UTF-8.
+    The editor copies them, so static strings in the DLL are the simplest choice.
+  </p>
+</section>
+
+<section id="scope">
+  <h2>6. Scope flags</h2>
+  <p>Join the flags with the bit operator <code>|</code>.</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Flag</th><th>Value</th><th>Text the plugin receives</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>F2_PLUGIN_SCOPE_DIALOGUE</code></td><td><code>0x1</code></td>
+          <td>Dialogue text of each node.</td></tr>
+        <tr><td><code>F2_PLUGIN_SCOPE_COMMENTS</code></td><td><code>0x2</code></td>
+          <td>Comments of each node.</td></tr>
+        <tr><td><code>F2_PLUGIN_SCOPE_OPTIONS</code></td><td><code>0x4</code></td>
+          <td>Text of each player option.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    Ask only for the text you need. A plugin with the dialogue flag gets
+    exactly one call for each node, so it cannot inspect player options.
+    To work on several kinds of text, set several flags.
+  </p>
+</section>
+
+<section id="memory">
+  <h2>7. Text and memory rules</h2>
+  <ul>
+    <li>The text is UTF-8. Some characters use more than one byte, so decode
+      the text when you need characters and not bytes.</li>
+    <li>Do not keep the input pointer after the call. The editor owns that buffer.</li>
+    <li>Return a new buffer from <code>f2_plugin_alloc</code>, or <code>nullptr</code>.</li>
+    <li>The editor frees every non-null return value with <code>f2_plugin_free</code>.
+      Do not free the returned buffer in the plugin.</li>
+    <li>Keep the null terminator. The editor reads the text as a C string.</li>
+    <li>Text can be empty. Handle that case.</li>
+    <li>The same text can arrive more than once. A plugin that gives the same
+      result for the same input is easier to trust.</li>
+  </ul>
+</section>
+
+<section id="build">
+  <h2>8. Build a plugin</h2>
+  <p>
+    A plugin needs CMake and a C++ compiler. It does not need Qt.
+    The SDK is one header, <code>f2_plugin.h</code>.
+  </p>
+  <p>The easiest start is the wizard: <em>Tools &gt; Create Plugin...</em>.
+    It writes a folder with these files:</p>
+  <ul>
+    <li><code>f2_plugin.h</code> &ndash; a copy of the API header,</li>
+    <li><code>plugin.cpp</code> &ndash; your code, with <code>transform()</code> to edit,</li>
+    <li><code>CMakeLists.txt</code> and <code>build.bat</code> &ndash; the build,</li>
+    <li><code>README.md</code> &ndash; a short description of your plugin.</li>
+  </ul>
+  <p>Run <code>build.bat</code>, or run these commands in the plugin folder:</p>
+  <pre><code>cmake -S . -B build
+cmake --build build --config Release</code></pre>
+  <p>
+    The wizard CMake file uses <code>add_library(name MODULE plugin.cpp)</code>
+    with an empty prefix, so the result is a plain
+    <code>name.dll</code> with no <code>lib</code> in front.
+  </p>
+  <p>If you write the CMake file yourself, these settings matter:</p>
+  <pre><code>cmake_minimum_required(VERSION 3.21)
+project(my_plugin LANGUAGES CXX)
+
+add_library(my_plugin MODULE plugin.cpp)
+set_target_properties(my_plugin PROPERTIES PREFIX "")</code></pre>
+</section>
+
+<section id="example">
+  <h2>9. A minimal plugin</h2>
+  <p>
+    This plugin appends one space to the end of each dialogue text.
+    It is a test helper, not a useful plugin.
+  </p>
+  <pre><code>#define F2_PLUGIN_EXPORTS
+#include "f2_plugin.h"
+
+#include &lt;cstdlib&gt;
+#include &lt;cstring&gt;
+#include &lt;string&gt;
+
+namespace {
+
+const F2PluginInfo kInfo = {
+    F2_PLUGIN_API_VERSION,
+    "com.example.add_space",
+    "Add Space",
+    "1.0.0",
+    "Example Author",
+    "Adds one space to the end of each dialogue text.",
+    "Add Space",
+    F2_PLUGIN_SCOPE_DIALOGUE
+};
+
+} // namespace
+
+extern "C" {
+
+const F2PluginInfo* f2_plugin_info(void)
+{
+    return &amp;kInfo;
+}
+
+int f2_plugin_init(void)
+{
+    return 0;
+}
+
+void* f2_plugin_alloc(std::size_t size)
+{
+    return std::malloc(size);
+}
+
+void f2_plugin_free(void* pointer)
+{
+    std::free(pointer);
+}
+
+const char* f2_plugin_transform(const char* text)
+{
+    if (text == nullptr) {
+        return nullptr;
+    }
+
+    const std::string input(text);
+    const std::string output = input + " ";
+    char* buffer = static_cast&lt;char*&gt;(std::malloc(output.size() + 1));
+    if (buffer == nullptr) {
+        return nullptr;
+    }
+    std::memcpy(buffer, output.c_str(), output.size() + 1);
+    return buffer;
+}
+
+} // extern "C"</code></pre>
+  <div class="note">
+    <p class="note-title">Why the plugin returns a copy</p>
+    <p>
+      The input buffer belongs to the editor. A plugin returns its own buffer,
+      so the editor can free it with the matching
+      <code>f2_plugin_free</code>.
+    </p>
+  </div>
+</section>
+
+<section id="sample">
+  <h2>10. The example plugin</h2>
+  <p>
+    The example <code>tidy_text</code> is in
+    <code>examples/plugins/tidy_text/tidy_text.cpp</code>.
+    It is built with the editor and installed into the
+    <code>dialogue-plugins</code> folder.
+  </p>
+  <p>It changes all three kinds of text. It:</p>
+  <ul>
+    <li>replaces runs of spaces, tabs and carriage returns with one space,</li>
+    <li>trims the ends of the text.</li>
+  </ul>
+  <p>
+    The source is a good base for your own plugin. Keep the struct, the five
+    functions and the memory code, then replace the <code>tidy()</code> body.
+  </p>
+</section>
+
+<section id="install">
+  <h2>11. Test and install</h2>
+  <ol>
+    <li>Copy your <code>.dll</code> into a <code>dialogue-plugins</code> folder
+      from section 2. For a test, the folder next to the editor works best.</li>
+    <li>Start the editor. Open a small project.</li>
+    <li>Open <em>Tools &gt; Plugins</em>, press <em>Reload Plugins</em>,
+      and look for your plugin in the list.</li>
+    <li>Run the plugin. Check the dialogue text, the comments and the option text.</li>
+    <li>Save the project only when the text is correct.</li>
+  </ol>
+  <p>
+    To see the error for a plugin that does not load, reload the plugins and
+    read the message in the plugin dialog.
+  </p>
+</section>
+
+<section id="errors">
+  <h2>12. Error messages</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Message</th><th>Cause and fix</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>cannot load the DLL</code></td>
+          <td>The file is not a valid DLL for this system, or a dependent DLL
+            is missing. Build a 64-bit DLL with the same compiler family.</td>
+        </tr>
+        <tr>
+          <td><code>not an editor plugin (a required function is missing)</code></td>
+          <td>One of the five exported functions is missing, or it has a C++
+            mangled name. Add C linkage and build a
+            <code>MODULE</code> library.</td>
+        </tr>
+        <tr>
+          <td><code>the plugin refused to start</code></td>
+          <td><code>f2_plugin_init</code> returned a value other than 0.</td>
+        </tr>
+        <tr>
+          <td><code>the plugin returned no info</code></td>
+          <td><code>f2_plugin_info</code> returned null.</td>
+        </tr>
+        <tr>
+          <td><code>API version N, this editor needs M</code></td>
+          <td>The header and the editor do not match. Use the
+            <code>f2_plugin.h</code> from the same VaultScript version.
+            API version 1 is the current version.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="safety">
+  <h2>13. Safety and compatibility</h2>
+  <ul>
+    <li>API version 1 is the current version. The editor rejects a plugin
+      that reports another version.</li>
+    <li>A plugin is native code and runs in the editor process. A bad plugin
+      can crash the editor. Test with a copy of the project, or with a
+      project that is committed to version control.</li>
+    <li>Keep the plugin free of dialogs and windows, unless you need them.
+      The editor calls the plugin in the main thread, while the user waits.</li>
+    <li>Do not start threads that call back into the editor. The API gives
+      no callbacks.</li>
+    <li>Do not change the same text in place. Return a new buffer.</li>
+    <li>Keep the plugin ID stable, and increase the plugin version when you
+      change the behavior.</li>
+  </ul>
+</section>
+
+<section id="limits">
+  <h2>14. Limits of the legacy adapter</h2>
+  <p>
+    The editor runs a version 1 plugin as a version 2 transformer. The adapter
+    calls <code>f2_plugin_transform</code> for each text field that the plugin
+    asks for with its scope flags.
+  </p>
+  <p>A version 1 plugin cannot:</p>
+  <ul>
+    <li>add, remove or duplicate nodes,</li>
+    <li>change links between nodes,</li>
+    <li>read project metadata, node IDs or option targets,</li>
+    <li>act as an importer, an exporter, a validator, a workflow, a generator
+      or an editor command.</li>
+  </ul>
+  <p>
+    The plugin also cannot report messages. It reports a problem only by
+    returning an empty result. For full access, port the plugin to the
+    <a href="plugin-api.html">version 2 API</a>. The plugin wizard writes
+    version 2 projects for every category.
+  </p>
+</section>
+
+</main>
+
+<footer class="page-foot">
+  <p>
+    VaultScript plugin API version 1.
+    The API header is <code>plugin/f2_plugin.h</code> in the VaultScript
+    source tree. The example plugin is
+    <code>examples/plugins/tidy_text</code>.
+  </p>
+</footer>
+
+</body>
+</html>

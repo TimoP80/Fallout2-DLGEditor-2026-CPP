@@ -1,6 +1,6 @@
 @echo off
 rem =============================================================================
-rem Build script for Fallout 2 Dialogue Editor (Qt6 C++ project)
+rem Build script for VaultScript (Qt6 C++ project)
 rem =============================================================================
 setlocal
 
@@ -48,12 +48,12 @@ rem -- Copy the Qt DLLs next to the exe --
 rem Without this step the exe shows "Qt6Core.dll was not found".
 rem The deploy is quiet: no console window, no translations.
 echo Copying Qt runtime files...
-"%QT_DIR%\bin\windeployqt.exe" --release --no-translations --no-opengl-sw --compiler-runtime "%BUILD_DIR%\fallout2-dialogue-editor.exe"
+"%QT_DIR%\bin\windeployqt.exe" --release --no-translations --no-opengl-sw --compiler-runtime "%BUILD_DIR%\vaultscript.exe"
 if errorlevel 1 goto :fail
 
 echo.
 echo Build completed successfully!
-echo Output: %BUILD_DIR%\fallout2-dialogue-editor.exe
+echo Output: %BUILD_DIR%\vaultscript.exe
 pause
 exit /b 0
 

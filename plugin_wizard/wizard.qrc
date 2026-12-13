@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/wizard">
+        <file alias="f2_plugin.h">../plugin/f2_plugin.h</file>
+        <file alias="f2_plugin_api.h">../plugin/f2_plugin_api.h</file>
+    </qresource>
+</RCC>

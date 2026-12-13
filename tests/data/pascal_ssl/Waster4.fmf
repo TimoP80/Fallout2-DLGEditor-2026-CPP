@@ -1,0 +1,254 @@
+/*
+
+    Fan Made Fallout Dialogue Tool
+         dialogue script file
+
+ -- hand editing this file is not recommended
+
+ Created with version 0.27.1-stable
+
+*/
+
+vars {
+local var LVAR_Wstr4_Moved_Before notes "Keeps track of whether the PC has moved the addict away from the temple before." = 0;
+}
+NPCName "Winona"
+Location "City on the Coast, Rat Temple"
+Description "This is one of the five or so wasters who is connected to the Get Rid of the Druggies quest. She can be forcibly ejected from the temple by normal Int PC's, or converted to the rat religion, if the PC is dumb and has become a priest or prophet of the religion."
+Unknown_Desc "You see: a young woman."
+Known_Desc "(If converted to the rat religion) You see: an Acolyte of Kunsia. (Otherwise) You see: a dream juice addict."
+Detailed_Desc "(If converted to the rat religion) The vacant look on her face is now thanks to her religion, rather than dream juice. (Otherwise) Her skin has an unhealthy palor and her gaze is unfocused."
+/* Float message nodes */
+
+Floatnode "Wstr4_generic"
+notes "Standard floats, given off regardless of what's happening around her."
+{
+"I feel so alive!",
+"I could use some fresh DJ.",
+"It's getting cold.",
+"I think it's wearing off.",
+"I can see through time!",
+"*I* am Metaflex!",
+"Did I just think that aloud?",
+"What's that over there?",
+"Is it moving?",
+"Are the walls breathing?",
+"The walls are breathing again.",
+"I can't stop grinding my teeth."
+}
+Floatnode "Wstr4_talk"
+notes "Triggered by the PC if he/she talks to the waster, when the PC does not have the Get Rid of the Druggies quest."
+{
+"I'm sure we've met before.",
+"D'you have any DJ?",
+"You wanna DJ trip with me?",
+"Stop harshing my buzz!",
+"Your vibe is weird.",
+"You've got a beautiful aura.",
+"Stop messing with my head!",
+"Do I know you?",
+"I gotta get some more."
+}
+
+/* Regular nodes */
+
+Node "Wstr4_0"
+notes ""
+is_wtg = false
+{
+NPCText "- SWITCHER -"
+      options {
+          int=4 Reaction=REACTION_NEUTRAL playertext "<The PC is normal Int and has accepted the Get Rid of the Druggies quest>" linkto "Wstr4_1"  notes ""
+          int=-3 Reaction=REACTION_NEUTRAL playertext "<The PC is dumb and has become a priest or prophet of the rat religion>" linkto "Wstr4_D1"  notes ""
+              }
+}
+Node "Wstr4_1"
+notes ""
+is_wtg = false
+/* Skill checks for node Wstr4_1 */
+
+      define_skill_check Wstr4_1_Intimidate {
+      skill_num = 15;
+      difficulty_modifier = 5;
+      onsuccess => Wstr4_3a_1;
+      onfailure => Wstr4_3b_1;
+      }
+
+{
+NPCText "[She blinks dozily a few times before properly noticing you]. What? What the...?"
+      options {
+          int=4 linkflags skill_check Reaction=REACTION_BAD playertext "Didn't I tell you to stay away from here?" linkto "Wstr4_1_Intimidate" conditions { LOCAL_VARIABLE LVAR_Wstr4_Moved_Before > 0 link_next NONE } notes "Appears if the PC has moved this addict from the temple before."
+          int=4 Reaction=REACTION_BAD playertext "Bad news. I'm moving you on." linkto "Wstr4_2"  notes ""
+          int=4 Reaction=REACTION_BAD playertext "Trip's over, time to die. [Fight]" linkto "combat"  notes ""
+          int=4 Reaction=REACTION_NEUTRAL playertext "Never mind, go back to whatever planet you were on." linkto "done"  notes ""
+              }
+}
+Node "Wstr4_2"
+notes ""
+is_wtg = false
+/* Skill checks for node Wstr4_2 */
+
+      define_skill_check Wstr4_2_Intimidate {
+      skill_num = 15;
+      difficulty_modifier = -5;
+      onsuccess => Wstr4_3a_1;
+      onfailure => Wstr4_3b_1;
+      }
+
+{
+NPCText "Move? Where?"
+      options {
+          int=4 linkflags skill_check Reaction=REACTION_BAD playertext "Anywhere that isn't here. Move it." linkto "Wstr4_2_Intimidate"  notes "We need a threat-based roll here. I've set it to speech-based for now, but that's up for change if we base threat conditions on other things."
+          int=4 Reaction=REACTION_BAD playertext "Trip's over, time to die. [Fight]" linkto "combat"  notes ""
+          int=4 Reaction=REACTION_NEUTRAL playertext "Never mind, go back to whatever planet you were on." linkto "done"  notes ""
+              }
+}
+Node "Wstr4_3a_1"
+notes ""
+is_wtg = false
+{
+NPCText "Okay! Okay! I'm going. Just give me time to get my head together."
+      options {
+          int=4 Reaction=REACTION_BAD playertext "This time make sure you don't come back!" linkto "Wstr4_3a_2" conditions { LOCAL_VARIABLE LVAR_Wstr4_Moved_Before > 0 link_next NONE } notes ""
+          int=4 Reaction=REACTION_BAD playertext "Your head looks perfectly fine to me. Now, out!" linkto "Wstr4_3a_2"  notes ""
+          int=4 Reaction=REACTION_BAD playertext "Trip's over, time to die. [Fight]" linkto "combat"  notes ""
+          int=4 Reaction=REACTION_NEUTRAL playertext "Never mind, go back to whatever planet you were on." linkto "done"  notes ""
+              }
+}
+Node "Wstr4_3a_2"
+notes "Set LVAR_Wstr4_Moved_Before to 1."
+is_wtg = false
+{
+NPCText "[She stumbles over herself in her eagerness to get away from you]."
+      options {
+          int=4 Reaction=REACTION_NEUTRAL playertext "[Done]" linkto "done"  notes ""
+              }
+}
+Node "Wstr4_3b_1"
+notes ""
+is_wtg = false
+/* Skill checks for node Wstr4_3b_1 */
+
+      define_skill_check Wstr4_3b_1_Intimidate {
+      skill_num = 15;
+      difficulty_modifier = 0;
+      onsuccess => Wstr4_3a_1;
+      onfailure => Wstr4_3b_2;
+      }
+
+{
+NPCText "[She laughs]. You're funny. You should chill out more."
+      options {
+          int=4 linkflags skill_check Reaction=REACTION_BAD playertext "I could smack you around a bit if you want. Think that would be funny?" linkto "Wstr4_3b_1_Intimidate"  notes "PC gets another shot at passing the intimidation roll before having to resort to violence."
+          int=4 Reaction=REACTION_BAD playertext "Trip's over, time to die. [Fight]" linkto "combat"  notes ""
+          int=4 Reaction=REACTION_NEUTRAL playertext "Never mind, go back to whatever planet you were on." linkto "done"  notes ""
+              }
+}
+Node "Wstr4_3b_2"
+notes ""
+is_wtg = false
+/* Skill checks for node Wstr4_3b_2 */
+
+      define_skill_check Wstr4_3b_2_Violence {
+      skill_num = 4;
+      difficulty_modifier = 0;
+      onsuccess => Wstr4_3a_1;
+      onfailure => Wstr4_3b_3;
+      }
+
+{
+NPCText "[This makes her laugh even more]."
+      options {
+          int=4 linkflags skill_check Reaction=REACTION_BAD playertext "[Hit her across the face, open-handed]" linkto "Wstr4_3b_2_Violence"  notes "Tiny karma penalty."
+          int=4 Reaction=REACTION_BAD playertext "Trip's over, time to die. [Fight]" linkto "combat"  notes ""
+          int=4 Reaction=REACTION_NEUTRAL playertext "Never mind, go back to whatever planet you were on." linkto "done"  notes ""
+              }
+}
+Node "Wstr4_3b_3"
+notes ""
+is_wtg = false
+/* Skill checks for node Wstr4_3b_3 */
+
+      define_skill_check Wstr4_3b_3_Violence {
+      skill_num = 4;
+      difficulty_modifier = 5;
+      onsuccess => Wstr4_3a_1;
+      onfailure => Wstr4_3b_4;
+      }
+
+{
+NPCText "[Bizarrely, she takes this as part of the joke. She is now braying with laughter]."
+      options {
+          int=4 linkflags skill_check Reaction=REACTION_BAD playertext "[Hit her directly in the face, close-fisted]" linkto "Wstr4_3b_3_Violence"  notes "Slightly less tiny karma penalty."
+          int=4 Reaction=REACTION_BAD playertext "Trip's over, time to die. [Fight]" linkto "combat"  notes ""
+          int=4 Reaction=REACTION_NEUTRAL playertext "Never mind, go back to whatever planet you were on." linkto "done"  notes ""
+              }
+}
+Node "Wstr4_3b_4"
+notes ""
+is_wtg = false
+{
+NPCText "[She sways on her feet. You're not sure if she's laughing, crying, or both]."
+      options {
+          int=4 Reaction=REACTION_BAD playertext "Trip's over, time to die. [Fight]" linkto "combat"  notes ""
+          int=4 Reaction=REACTION_NEUTRAL playertext "Never mind, go back to whatever planet you were on." linkto "done"  notes ""
+              }
+}
+Node "Wstr4_D1"
+notes ""
+is_wtg = false
+{
+NPCText "[She blinks dreamily]. Whuh?"
+      options {
+          int=-3 Reaction=REACTION_NEUTRAL playertext "Duh?" linkto "Wstr4_D2"  notes ""
+              }
+}
+Node "Wstr4_D2"
+notes ""
+is_wtg = false
+{
+NPCText "Holy Father! It's you! Forgive me, I didn't see you there."
+ NPCFemaleText "Holy Lady! It's you! Forgive me, I didn't see you there."
+      options {
+          int=-3 Reaction=REACTION_NEUTRAL Gender=MALE playertext "<PC> not your daddy." linkto "Wstr4_D3_M"  notes ""
+          int=-3 Reaction=REACTION_NEUTRAL playertext "Why you act so funny?" linkto "Wstr4_D3a_1"  notes ""
+              }
+}
+Node "Wstr4_D3_M"
+notes ""
+is_wtg = false
+{
+NPCText "[She giggles]. That's funny! Kunsia teaches us the joy of laughter."
+      options {
+          int=-3 Reaction=REACTION_NEUTRAL playertext "Why you act so funny?" linkto "Wstr4_D3a_1"  notes ""
+              }
+}
+Node "Wstr4_D3a_1"
+notes ""
+is_wtg = false
+{
+NPCText "I... I have a sin to confess, Father."
+ NPCFemaleText "I... I have a sin to confess, Reverend Lady."
+      options {
+          int=-3 Reaction=REACTION_NEUTRAL playertext "[More]" linkto "Wstr4_D3a_2"  notes ""
+              }
+}
+Node "Wstr4_D3a_2"
+notes ""
+is_wtg = false
+{
+NPCText "It's the dream juice. I can't stop taking it. Won't you give me the strength and guidance I need to rise above it?"
+      options {
+          int=-3 Reaction=REACTION_NEUTRAL playertext "Uhm... o-kay?" linkto "Wstr4_D3a_3"  notes ""
+              }
+}
+Node "Wstr4_D3a_3"
+notes ""
+is_wtg = false
+{
+NPCText "Oh, thank you, Father! You've revealed my true calling to me... I must follow Kunsia's teachings. I will search for the inner child in myself, as you have done."
+ NPCFemaleText "Oh, thank you, Holy Lady! You've revealed my true calling to me... I must follow Kunsia's teachings. I will search for the inner child in myself, as you have done."
+      options {
+          int=-3 Reaction=REACTION_NEUTRAL playertext "<PC> have to go now." linkto "done"  notes ""
+              }
+}

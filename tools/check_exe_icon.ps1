@@ -2,7 +2,7 @@ param([string]$Path, [string]$Out)
 
 Add-Type -AssemblyName System.Drawing
 if ([string]::IsNullOrWhiteSpace($Path)) {
-    $Path = Join-Path $PSScriptRoot '..\build\fallout2-dialogue-editor.exe'
+    $Path = Join-Path $PSScriptRoot '..\build\vaultscript.exe'
 }
 if ([string]::IsNullOrWhiteSpace($Out)) {
     $Out = Join-Path $PSScriptRoot '..\build\exe-icon-check.png'

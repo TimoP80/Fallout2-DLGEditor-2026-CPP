@@ -11,6 +11,18 @@
 
 namespace Fallout2 {
 
+//! \brief One float message node of an FMF file
+/*!
+ * A float node is not part of a conversation. The NPC says one of its
+ * lines at random, so the export writes `floater_rand(first,last)`.
+ */
+struct FloatNode
+{
+    QString name;         //!< Node name, e.g. "Wstr4_generic"
+    QString notes;        //!< Developer notes
+    QStringList messages; //!< The float lines
+};
+
 //! The central model holding all dialogue nodes and their connections.
 //! GUI observes this model; it is independent of Qt's QGraphicsView framework
 //! so it can be tested headlessly.
@@ -62,8 +74,26 @@ public:
     //! Node count
     int nodeCount() const;
 
+    //! All float message nodes of the project
+    const QVector<FloatNode>& floatNodes() const;
+
+    //! Replace all float message nodes
+    void setFloatNodes(const QVector<FloatNode>& floatNodes);
+
+    //! Append one float message node
+    void addFloatNode(const FloatNode& floatNode);
+
+    //! True when a skill check with this name is on any node
+    bool hasSkillCheck(const QString& name) const;
+
     //! Remove all nodes and connections
     void clear();
+
+    //! Project title, or an empty string
+    QString title() const;
+
+    //! Set the project title
+    void setTitle(const QString& title);
 
     //! Read-only access to the connection map (fromId -> list of target IDs)
     const QMap<QString, QVector<QString>>& outgoingConnections() const;
@@ -95,6 +125,10 @@ private:
     QMap<QString, QVector<QString>> m_outgoingConnections;
     // Links created by hand (Connect Selected, drag, legacy project files)
     QSet<QString> m_manualConnections;
+    // Float message nodes; they have no connections
+    QVector<FloatNode> m_floatNodes;
+    // Optional project title
+    QString m_title;
 };
 
 } // namespace Fallout2

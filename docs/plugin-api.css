@@ -1,0 +1,292 @@
+/* Styles for the VaultScript plugin API page.
+   One file, no external fonts, works offline. */
+
+:root {
+  --bg: #f6f4ef;
+  --surface: #ffffff;
+  --ink: #1e1c18;
+  --ink-soft: #55504a;
+  --line: #ddd7cc;
+  --accent: #8a5a1e;
+  --accent-soft: #f3e5d2;
+  --note: #eef3ea;
+  --note-line: #9fb08f;
+  --code-bg: #1f1d1a;
+  --code-ink: #f2ece2;
+  --radius: 8px;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+  --serif: Georgia, "Times New Roman", serif;
+  --sans: "Segoe UI", Tahoma, Arial, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #191817;
+    --surface: #232120;
+    --ink: #ece6dc;
+    --ink-soft: #b6aea2;
+    --line: #3a3733;
+    --accent: #e0a96a;
+    --accent-soft: #3a2e21;
+    --note: #24301f;
+    --note-line: #6f8a5c;
+    --code-bg: #101010;
+    --code-ink: #ece6dc;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0 auto;
+  max-width: 62rem;
+  padding: 2.5rem 1.25rem 4rem;
+  background: var(--bg);
+  color: var(--ink);
+  font: 1rem/1.65 var(--serif);
+}
+
+code, pre, .sig-name {
+  font-family: var(--mono);
+}
+
+code {
+  font-size: 0.9em;
+  background: var(--accent-soft);
+  color: var(--ink);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  overflow-wrap: break-word;
+}
+
+.page-head {
+  border-bottom: 3px solid var(--accent);
+  padding-bottom: 1.25rem;
+  margin-bottom: 1.75rem;
+}
+
+.eyebrow {
+  margin: 0 0 0.5rem;
+  font: 600 0.75rem/1 var(--sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+h1 {
+  margin: 0 0 0.75rem;
+  font: 700 2.4rem/1.15 var(--sans);
+  letter-spacing: -0.01em;
+}
+
+.lead {
+  margin: 0 0 0.75rem;
+  max-width: 46rem;
+  font-size: 1.1rem;
+  color: var(--ink-soft);
+}
+
+.meta {
+  margin: 0;
+  font: 0.85rem/1.5 var(--sans);
+  color: var(--ink-soft);
+}
+
+.toc {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 1rem 1.25rem;
+  margin-bottom: 2.5rem;
+}
+
+.toc h2 {
+  margin: 0 0 0.5rem;
+  font: 600 0.8rem/1 var(--sans);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.toc ol {
+  margin: 0;
+  padding-left: 1.25rem;
+  columns: 2;
+  column-gap: 2rem;
+  font-family: var(--sans);
+  font-size: 0.95rem;
+}
+
+.toc li { margin: 0.15rem 0; break-inside: avoid; }
+
+.toc-link {
+  margin: 0 0 0.6rem;
+  font-family: var(--sans);
+  font-size: 0.95rem;
+}
+
+a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+a:hover { text-decoration-thickness: 2px; }
+
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+section {
+  margin-bottom: 2.75rem;
+  scroll-margin-top: 1rem;
+}
+
+h2 {
+  margin: 0 0 0.85rem;
+  font: 700 1.4rem/1.25 var(--sans);
+  color: var(--ink);
+  border-left: 4px solid var(--accent);
+  padding-left: 0.6rem;
+}
+
+p { margin: 0 0 0.9rem; }
+
+ul, ol { margin: 0 0 1rem; padding-left: 1.4rem; }
+
+li { margin: 0.25rem 0; }
+
+li > code, p > code { white-space: nowrap; }
+
+pre {
+  margin: 0 0 1rem;
+  padding: 1rem 1.1rem;
+  background: var(--code-bg);
+  color: var(--code-ink);
+  border-radius: var(--radius);
+  overflow-x: auto;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  tab-size: 4;
+}
+
+pre code {
+  background: none;
+  color: inherit;
+  padding: 0;
+  font-size: inherit;
+  white-space: pre;
+}
+
+.signature {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 1rem 1.1rem;
+  margin-bottom: 1.1rem;
+}
+
+.signature pre { margin: 0.4rem 0 0.7rem; }
+
+.signature p:last-child { margin-bottom: 0; }
+
+.sig-name {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.note {
+  background: var(--note);
+  border-left: 4px solid var(--note-line);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  padding: 0.85rem 1rem;
+  margin: 1.1rem 0;
+}
+
+.note p { margin: 0 0 0.5rem; }
+.note p:last-child { margin-bottom: 0; }
+
+.note-title {
+  font: 700 0.75rem/1 var(--sans);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.table-wrap {
+  overflow-x: auto;
+  margin-bottom: 1rem;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--surface);
+  font-family: var(--sans);
+  font-size: 0.9rem;
+}
+
+caption { text-align: left; }
+
+th, td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.55rem 0.7rem;
+  border-bottom: 1px solid var(--line);
+}
+
+thead th {
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-weight: 600;
+  border-bottom: 2px solid var(--accent);
+}
+
+tbody tr:last-child td { border-bottom: none; }
+
+td code { white-space: nowrap; }
+
+.page-foot {
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+  margin-top: 3rem;
+  font: 0.85rem/1.55 var(--sans);
+  color: var(--ink-soft);
+}
+
+.page-foot p { margin: 0; }
+
+@media (max-width: 40rem) {
+  body { padding: 1.5rem 1rem 3rem; }
+  h1 { font-size: 1.9rem; }
+  h2 { font-size: 1.2rem; }
+  .toc ol { columns: 1; }
+}
+
+@media print {
+  :root {
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --ink: #000000;
+    --ink-soft: #333333;
+    --line: #bbbbbb;
+    --accent: #000000;
+    --accent-soft: #f0f0f0;
+    --note: #f4f4f4;
+    --note-line: #888888;
+    --code-bg: #f4f4f4;
+    --code-ink: #000000;
+  }
+  body { max-width: none; padding: 0; font-size: 11pt; }
+  a { color: #000000; }
+  pre { border: 1px solid var(--line); }
+  section { break-inside: auto; }
+  h2 { break-after: avoid; }
+  .signature, .note, .toc { break-inside: avoid; }
+}

@@ -66,6 +66,17 @@ public:
     explicit Fallout2Compat(QObject* parent = nullptr);
     ~Fallout2Compat();
 
+    //! Folder of the Fallout 2 headers, used by the .ssl `#include` lines
+    /*!
+     * The default is `..\\headers`, which is correct when the script is
+     * compiled in the game's `scripts` folder. Set the folder of `define.h`
+     * and `command.h` to compile the script anywhere.
+     */
+    void setHeadersPath(const QString& path);
+
+    //! Current headers folder
+    QString headersPath() const;
+
     //! Parse a Fallout 2 .msg message file
     QSharedPointer<MsgData> parseMsgFile(const QString& filePath);
 
@@ -82,9 +93,10 @@ public:
 
     //! Export the model as a Fallout 2 dialogue .ssl script
     /*!
-     * Writes `start`, `talk_p_proc` and one procedure per node. Node
-     * options become `gsay_option` calls. Combat links go to Node998 and
-     * end-dialogue links go to Node999.
+     * Fills the FMF Dialogue Tool template `basic_dialogue.ssl`: the node
+     * headers and procedures go into the design section. Node text becomes
+     * `Reply(id)`, node options become `NOption(id,target,reaction)`, combat
+     * links go to Node998 and end-dialogue links go to Node999.
      */
     ExportResult exportSsl(DialogueModel* model, const QString& filePath) const;
 
@@ -101,6 +113,9 @@ public:
     QJsonObject convertToEditorFormat(
         const QSharedPointer<MsgData>& msgData,
         const QSharedPointer<SslData>& sslData);
+
+private:
+    QString m_headersPath{QStringLiteral("..\\headers")};  //!< Header folder for .ssl export
 };
 
 } // namespace Fallout2

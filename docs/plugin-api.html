@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VaultScript plugin API, version 2</title>
+<meta name="description" content="Reference for the VaultScript plugin API version 2: plugin categories, the dialogue document API, transactions, the plugin manager and the plugin wizard.">
+<link rel="stylesheet" href="plugin-api.css">
+</head>
+<body>
+
+<header class="page-head">
+  <p class="eyebrow">VaultScript 1.1.0</p>
+  <h1>Plugin API, version 2</h1>
+  <p class="lead">
+    Version 2 plugins can change the dialogue, import and export files, check
+    the dialogue, run workflows, write new dialogue and add editor commands.
+    The editor loads them as Windows DLLs and keeps the dialogue safe with a
+    transaction.
+  </p>
+  <p class="meta">
+    API version <strong>2</strong> &middot;
+    Header <code>plugin/f2_plugin_api.h</code> &middot;
+    Menu <em>Tools &gt; Manage Plugins...</em> &middot;
+    <a href="plugin-api-legacy.html">Version 1 reference</a>
+  </p>
+</header>
+
+<nav class="toc" aria-label="Contents">
+  <h2>Contents</h2>
+  <ol>
+    <li><a href="#what">What a version 2 plugin is</a></li>
+    <li><a href="#categories">Plugin categories</a></li>
+    <li><a href="#loading">How the editor loads a plugin</a></li>
+    <li><a href="#exports">The required exports</a></li>
+    <li><a href="#interfaces">The interfaces</a></li>
+    <li><a href="#metadata">Metadata and capabilities</a></li>
+    <li><a href="#document">The dialogue document API</a></li>
+    <li><a href="#safety">Document safety</a></li>
+    <li><a href="#sink">Messages: the result sink</a></li>
+    <li><a href="#transactions">Transactions, rollback and validation</a></li>
+    <li><a href="#folders">Folders, enable and disable</a></li>
+    <li><a href="#build">Build a plugin</a></li>
+    <li><a href="#example">A minimal transformer</a></li>
+    <li><a href="#examples">Example plugins</a></li>
+    <li><a href="#wizard">The plugin creation tool</a></li>
+    <li><a href="#legacy">Version 1 plugins</a></li>
+    <li><a href="#errors">Troubleshooting</a></li>
+    <li><a href="#versioning">API version rules</a></li>
+    <li><a href="#abi">Compiler, runtime and memory rules</a></li>
+  </ol>
+</nav>
+
+<main>
+
+<section id="what">
+  <h2>1. What a version 2 plugin is</h2>
+  <p>
+    A plugin is a Windows DLL. It exports three C functions and returns an
+    object that implements one or more plugin interfaces. The header is one
+    file with no Qt types, so a plugin builds without Qt.
+  </p>
+  <p>
+    The editor gives the plugin a <code>DialogueDocument</code>. The document
+    is a checked view of the open dialogue. A plugin reads nodes, options and
+    links from it, and changes them through its operations. The editor writes
+    the result back into the project.
+  </p>
+  <div class="note">
+    <p class="note-title">Native code</p>
+    <p>
+      A plugin runs inside the editor and has the same access as the editor.
+      Use only plugins that you trust, or that you built yourself.
+    </p>
+  </div>
+</section>
+
+<section id="categories">
+  <h2>2. Plugin categories</h2>
+  <p>
+    One plugin reports one primary category in its metadata. It may implement
+    more than one interface. The editor finds every interface that the object
+    implements and shows all of them.
+  </p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Category</th><th>Interface</th><th>What it does</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Transformer</td><td><code>IDialogueTransformer</code></td>
+          <td>Changes the open dialogue: text, comments, options, links, layout.</td></tr>
+        <tr><td>Importer</td><td><code>IDialogueImporter</code></td>
+          <td>Reads a file into the dialogue. The editor rolls back on failure.</td></tr>
+        <tr><td>Exporter</td><td><code>IDialogueExporter</code></td>
+          <td>Writes the dialogue to a file. It does not change the dialogue.</td></tr>
+        <tr><td>Validator</td><td><code>IDialogueValidator</code></td>
+          <td>Reads the dialogue and reports problems. It must not change it.</td></tr>
+        <tr><td>Workflow</td><td><code>IWorkflowPlugin</code></td>
+          <td>Runs a sequence of steps that may change the dialogue.</td></tr>
+        <tr><td>Generator</td><td><code>IGeneratorPlugin</code></td>
+          <td>Writes a new dialogue from a short brief.</td></tr>
+        <tr><td>Editor command</td><td><code>IEditorCommandPlugin</code></td>
+          <td>Adds named commands that the editor can run.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    The JSON example implements two interfaces: importer and exporter.
+    The editor reports it in both categories.
+  </p>
+</section>
+
+<section id="loading">
+  <h2>3. How the editor loads a plugin</h2>
+  <ol>
+    <li>Load the DLL.</li>
+    <li>Find <code>f2_plugin_api_version</code>, <code>f2_plugin_create</code>
+      and <code>f2_plugin_destroy</code>.</li>
+    <li>If the three functions are missing, try the version 1 functions.
+      A version 1 plugin loads through the legacy adapter.</li>
+    <li>Compare the API version with the editor. A different version is
+      reported as incompatible and is not run.</li>
+    <li>Create the plugin object.</li>
+    <li>Call <code>initialize()</code>. A false result refuses the plugin.</li>
+    <li>Read the metadata, find the interfaces with <code>dynamic_cast</code>,
+      and add the plugin to the list.</li>
+  </ol>
+  <p>
+    A DLL that fails does not stop the other plugins. The plugin dialog shows
+    the reason.
+  </p>
+</section>
+
+<section id="exports">
+  <h2>4. The required exports</h2>
+  <p>
+    Define <code>F2_PLUGIN_EXPORTS</code> before the include. The header then
+    adds C linkage and the export attribute.
+  </p>
+  <pre><code>#define F2_PLUGIN_EXPORTS
+#include "f2_plugin_api.h"
+
+class Plugin : public f2::IDialogueTransformer
+{
+    // ...
+};
+
+F2_PLUGIN_API int f2_plugin_api_version()
+{
+    return f2::kApiVersion;
+}
+
+F2_PLUGIN_API void* f2_plugin_create()
+{
+    return new Plugin();
+}
+
+F2_PLUGIN_API void f2_plugin_destroy(void* plugin)
+{
+    delete static_cast&lt;f2::IPlugin*&gt;(plugin);
+}</code></pre>
+  <p>
+    The editor calls <code>f2_plugin_create</code> once. It calls
+    <code>f2_plugin_destroy</code> when it unloads the DLL, after
+    <code>shutdown()</code>.
+  </p>
+</section>
+
+<section id="interfaces">
+  <h2>5. The interfaces</h2>
+  <p>Every interface derives from <code>IPlugin</code>.</p>
+  <pre><code>class IPlugin
+{
+public:
+    virtual ~IPlugin() = default;
+    virtual f2::Metadata metadata() const = 0;
+    virtual bool initialize(f2::ResultSink&amp; sink) { return true; }
+    virtual void shutdown() {}
+};</code></pre>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Interface</th><th>Method</th><th>Contract</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>IDialogueTransformer</code></td>
+          <td><code>bool transform(DialogueDocument&amp;, ResultSink&amp;)</code></td>
+          <td>Return <code>false</code> to roll back every change.</td></tr>
+        <tr><td><code>IDialogueImporter</code></td>
+          <td><code>bool importFile(const std::string&amp; path, DialogueDocument&amp;, ResultSink&amp;)</code></td>
+          <td>Return <code>false</code> to roll back every change.</td></tr>
+        <tr><td><code>IDialogueExporter</code></td>
+          <td><code>bool exportFile(const std::string&amp; path, const DialogueDocument&amp;, ResultSink&amp;)</code></td>
+          <td>Writes a file. It cannot change the dialogue.</td></tr>
+        <tr><td><code>IDialogueValidator</code></td>
+          <td><code>bool validate(const DialogueDocument&amp;, ResultSink&amp;)</code></td>
+          <td>Reports problems. Return <code>false</code> only for a failure of the check.</td></tr>
+        <tr><td><code>IWorkflowPlugin</code></td>
+          <td><code>bool run(DialogueDocument&amp;, ResultSink&amp;)</code></td>
+          <td>Return <code>false</code> to roll back every change.</td></tr>
+        <tr><td><code>IGeneratorPlugin</code></td>
+          <td><code>bool generate(const std::string&amp; brief, DialogueDocument&amp;, ResultSink&amp;)</code></td>
+          <td>Return <code>false</code> to roll back every change.</td></tr>
+        <tr><td><code>IEditorCommandPlugin</code></td>
+          <td><code>std::vector&lt;std::string&gt; commands() const</code><br>
+              <code>bool runCommand(std::string_view, DialogueDocument&amp;, ResultSink&amp;)</code></td>
+          <td>The editor offers the commands in the plugin dialog.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="metadata">
+  <h2>6. Metadata and capabilities</h2>
+  <pre><code>f2::Metadata metadata() const override
+{
+    f2::Metadata m;
+    m.id = "com.example.tidy_text";   // keep this stable
+    m.name = "Tidy Text";
+    m.author = "Example Author";
+    m.version = "2.0.0";
+    m.description = "Removes repeated spaces.";
+    m.category = f2::Category::Transformer;
+    m.capabilities = f2::CapReadDocument | f2::CapModifyDocument;
+    return m;
+}</code></pre>
+  <p>The plugin dialog shows every field.</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Capability</th><th>Meaning</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>CapReadDocument</code></td><td>Reads nodes, options and links.</td></tr>
+        <tr><td><code>CapModifyDocument</code></td><td>Changes text, comments or options.</td></tr>
+        <tr><td><code>CapCreateNodes</code></td><td>Adds nodes.</td></tr>
+        <tr><td><code>CapDeleteNodes</code></td><td>Removes nodes.</td></tr>
+        <tr><td><code>CapReadFiles</code></td><td>Reads files that the user chose.</td></tr>
+        <tr><td><code>CapWriteFiles</code></td><td>Writes files that the user chose.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    The capabilities describe the plugin to the user. The editor does not
+    enforce them; the document checks are the real limit.
+  </p>
+</section>
+
+<section id="document">
+  <h2>7. The dialogue document API</h2>
+  <p>
+    <code>DialogueDocument</code> is the stable public interface. The editor
+    implements it over the dialogue model. A plugin sees only this interface,
+    so the GUI stays out of the plugin.
+  </p>
+
+  <h3>Read operations</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Method</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td><code>projectInfo()</code></td>
+          <td>Title, entry node, skill check names, node and option counts.</td></tr>
+        <tr><td><code>nodeIds()</code></td>
+          <td>All node IDs.</td></tr>
+        <tr><td><code>hasNode(id)</code></td><td>True when the node exists.</td></tr>
+        <tr><td><code>node(id)</code></td>
+          <td>Copy of one node: speaker, text, comments, position, options.</td></tr>
+        <tr><td><code>connections(from)</code></td>
+          <td>Targets of the graph links of a node.</td></tr>
+        <tr><td><code>entryNode()</code></td>
+          <td>First node that no option points at, or the first node.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Write operations</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Method</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td><code>createNode(suggestedId)</code></td>
+          <td>A used or empty ID becomes a unique one. Returns the new ID.</td></tr>
+        <tr><td><code>deleteNode(id)</code></td>
+          <td>Options that pointed at the node now end the dialogue.</td></tr>
+        <tr><td><code>duplicateNode(id)</code></td>
+          <td>Copies the node, its options and its position (+20 px). Returns the new ID.</td></tr>
+        <tr><td><code>setSpeaker</code>, <code>setDialogue</code>, <code>setComments</code>, <code>setPosition</code></td>
+          <td>Change one field of an existing node.</td></tr>
+        <tr><td><code>setTitle(title)</code></td><td>Project title.</td></tr>
+        <tr><td><code>addOption(nodeId, option)</code></td>
+          <td>Appends an option. A node target must exist or be a skill check name.</td></tr>
+        <tr><td><code>setOption(nodeId, index, option)</code></td>
+          <td>Replaces an option. It runs the same target check.</td></tr>
+        <tr><td><code>removeOption(nodeId, index)</code></td><td>Removes an option.</td></tr>
+        <tr><td><code>moveOption(nodeId, from, to)</code></td><td>Reorders the options of one node.</td></tr>
+        <tr><td><code>connectNodes(from, to)</code>, <code>disconnectNodes(from, to)</code></td>
+          <td>Changes a graph link. Both nodes must exist.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>An option has four fields:</p>
+  <pre><code>struct Option
+{
+    std::string text;
+    TargetKind target;        // Node, Combat or EndDialogue
+    std::string targetNodeId; // node ID or skill check name
+    Reaction reaction;        // Good, Neutral or Bad
+};</code></pre>
+</section>
+
+<section id="safety">
+  <h2>8. Document safety</h2>
+  <p>A write operation checks its input before it changes anything:</p>
+  <ul>
+    <li>node IDs stay unique,</li>
+    <li>a node target must be an existing node or a known skill check name,</li>
+    <li>both ends of a graph link must exist,</li>
+    <li>every index is in range.</li>
+  </ul>
+  <p>
+    A failed call returns <code>false</code> and changes nothing.
+    A plugin cannot make an option that points at nothing, even by mistake.
+  </p>
+  <p>
+    Deleting a node is safe too. The editor clears the options that linked to
+    the node, so the project never keeps a broken reference.
+  </p>
+</section>
+
+<section id="sink">
+  <h2>9. Messages: the result sink</h2>
+  <p>A plugin writes messages to the sink:</p>
+  <pre><code>sink.error("Cannot write the file: " + path);
+sink.warning("Node " + id + " is not reachable from the entry node.");
+sink.info("Changed 12 text field(s).");</code></pre>
+  <p>
+    The editor shows the messages after the run. An error line usually goes
+    with a <code>false</code> return, so the user sees both the reason and the
+    rollback.
+  </p>
+  <p>
+    A validator writes warnings and info lines. Its report is the result of
+    the plugin; the dialogue does not change.
+  </p>
+</section>
+
+<section id="transactions">
+  <h2>10. Transactions, rollback and validation</h2>
+  <p>
+    The editor has no undo stack for plugin runs. Instead, every run that can
+    change the dialogue has a transaction:
+  </p>
+  <ol>
+    <li>The editor saves the document JSON before the run.</li>
+    <li>The editor calls the plugin.</li>
+    <li>If the plugin returns <code>false</code>, the editor restores the
+      saved JSON. Every change of the run is gone.</li>
+    <li>If the plugin returns <code>true</code>, the editor runs the document
+      validation. New problems mean the run is rolled back, because the plugin
+      left a reference or a field in a bad state.</li>
+    <li>Only a run with no new problems is kept. The editor reports how many
+      fields changed.</li>
+  </ol>
+  <p>
+    <code>DocumentTransaction</code> is part of the editor, not part of the
+    public header. It also counts the changed fields and the new validation
+    issues.
+  </p>
+  <div class="note">
+    <p class="note-title">Validation after a run</p>
+    <p>
+      A document that already had a problem keeps it. The rollback happens only
+      when the run adds a new problem.
+    </p>
+  </div>
+</section>
+
+<section id="folders">
+  <h2>11. Folders, enable and disable</h2>
+  <p>The editor loads every <code>.dll</code> file in these folders, in this order:</p>
+  <ol>
+    <li><code>dialogue-plugins</code> next to the editor exe</li>
+    <li><code>dialogue-plugins</code> one level above the editor folder</li>
+    <li><code>dialogue-plugins</code> in
+      <code>%LOCALAPPDATA%\Codebuff ModTools\VaultScript</code></li>
+  </ol>
+  <p>
+    A developer or a test can set the environment variable
+    <code>F2_PLUGIN_DIR</code> to one folder. The editor then reads only that
+    folder. Do not set it for normal use.
+  </p>
+  <p>
+    Open <em>Tools &gt; Manage Plugins...</em> to see the plugins. The dialog
+    has:
+  </p>
+  <ul>
+    <li>a category filter,</li>
+    <li>the name, version, author and description of each plugin,</li>
+    <li>the API version, the interfaces, the capabilities and the DLL path,</li>
+    <li>an <em>Enabled</em> switch, saved in the user settings,</li>
+    <li>a <em>Reload</em> button,</li>
+    <li>a <em>Run</em> button for each category, with a file or text request
+      where it is needed,</li>
+    <li>a clear mark for incompatible plugins, with the reason.</li>
+  </ul>
+  <p>
+    The <em>Tools &gt; Plugins</em> menu lists the enabled transformers and
+    workflows, so a common plugin is one click away.
+  </p>
+</section>
+
+<section id="build">
+  <h2>12. Build a plugin</h2>
+  <p>
+    A plugin needs CMake and a C++17 compiler. It does not need Qt.
+    The SDK is one header, <code>f2_plugin_api.h</code>.
+  </p>
+  <pre><code>cmake_minimum_required(VERSION 3.21)
+project(my_plugin LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+add_library(my_plugin MODULE plugin.cpp)
+set_target_properties(my_plugin PROPERTIES PREFIX "")</code></pre>
+  <p>Then run:</p>
+  <pre><code>cmake -S . -B build
+cmake --build build --config Release</code></pre>
+  <p>
+    The result is <code>my_plugin.dll</code>. Copy it into a
+    <code>dialogue-plugins</code> folder and press <em>Reload</em> in the
+    plugin dialog.
+  </p>
+  <p>
+        Build a plugin with the same compiler, the same C++ standard and the same C++ runtime as the editor. The editor and
+    the plugin share C++ objects across the DLL border. Section 19 lists the full set of rules.
+  </p>
+</section>
+
+<section id="example">
+  <h2>13. A minimal transformer</h2>
+  <pre><code>#define F2_PLUGIN_EXPORTS
+#include "f2_plugin_api.h"
+
+#include &lt;string&gt;
+
+namespace {
+
+f2::Metadata pluginMetadata()
+{
+    f2::Metadata m;
+    m.id = "com.example.trim_text";
+    m.name = "Trim Text";
+    m.author = "Example Author";
+    m.version = "2.0.0";
+    m.description = "Removes spaces at the ends of the dialogue text.";
+    m.category = f2::Category::Transformer;
+    m.capabilities = f2::CapReadDocument | f2::CapModifyDocument;
+    return m;
+}
+
+} // namespace
+
+class Plugin : public f2::IDialogueTransformer
+{
+public:
+    f2::Metadata metadata() const override { return pluginMetadata(); }
+
+    bool transform(f2::DialogueDocument&amp; document, f2::ResultSink&amp; sink) override
+    {
+        for (const std::string&amp; id : document.nodeIds()) {
+            const f2::Node node = document.node(id);
+            document.setDialogue(id, node.dialogue);
+        }
+        sink.info("Text checked.");
+        return true;
+    }
+};
+
+F2_PLUGIN_API int f2_plugin_api_version()
+{
+    return f2::kApiVersion;
+}
+
+F2_PLUGIN_API void* f2_plugin_create()
+{
+    return new Plugin();
+}
+
+F2_PLUGIN_API void f2_plugin_destroy(void* plugin)
+{
+    delete static_cast&lt;f2::IPlugin*&gt;(plugin);
+}</code></pre>
+  <p>
+    A real plugin changes the text before it calls
+    <code>setDialogue</code>. The wizard writes a complete template for each
+    category, with the work already in place.
+  </p>
+</section>
+
+<section id="examples">
+  <h2>14. Example plugins</h2>
+  <p>The source tree has these working examples. They build with the app.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Plugin</th><th>Category</th><th>What it shows</th></tr></thead>
+      <tbody>
+        <tr><td>Dialogue Graph Beautifier</td><td>Transformer</td>
+          <td>Reads links with <code>connections()</code> and places nodes in layers
+            with <code>setPosition()</code>.</td></tr>
+        <tr><td>Dialogue Statistics</td><td>Workflow</td>
+          <td>Reports node counts, the longest branch and the option kinds.</td></tr>
+        <tr><td>Dialogue Validator</td><td>Validator</td>
+          <td>Finds missing targets, empty text and unreachable nodes.</td></tr>
+        <tr><td>Batch Text Transformer</td><td>Transformer</td>
+          <td>Changes all dialogue and option text, with multi-byte UTF-8.</td></tr>
+        <tr><td>JSON Dialogue</td><td>Exporter and Importer</td>
+          <td>Writes and reads a JSON file with a small parser and two interfaces
+            in one class.</td></tr>
+        <tr><td>Tidy Text</td><td>Transformer (version 1)</td>
+          <td>The old API through the legacy adapter.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="wizard">
+  <h2>15. The plugin creation tool</h2>
+  <p>
+    <em>Tools &gt; Create Plugin...</em> opens the plugin wizard. Pick a
+    category, then the tool writes a project with:
+  </p>
+  <ul>
+    <li><code>f2_plugin_api.h</code> &ndash; the public header,</li>
+    <li><code>plugin.cpp</code> &ndash; a class for the chosen category, with
+      example work,</li>
+    <li><code>CMakeLists.txt</code> and <code>build.bat</code> &ndash; the build,</li>
+    <li><code>README.md</code> &ndash; the build and install steps.</li>
+  </ul>
+  <p>
+    The wizard writes one template for each of the seven categories.
+    The metadata is filled with your name, ID, author and description.
+  </p>
+</section>
+
+<section id="legacy">
+  <h2>16. Version 1 plugins</h2>
+  <p>
+    A DLL with the five old <code>f2_plugin_*</code> functions still loads.
+    The editor wraps it in an adapter and treats it as a transformer:
+  </p>
+  <ul>
+    <li>it changes dialogue text, comments and option text,</li>
+    <li>it cannot add or remove nodes, change links or act in another category,</li>
+    <li>it appears in the plugin list with the mark <em>(legacy)</em>.</li>
+  </ul>
+  <p>
+    <a href="plugin-api-legacy.html">Read the version 1 reference</a> for the
+    old functions and their limits.
+  </p>
+</section>
+
+<section id="errors">
+  <h2>17. Troubleshooting</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Symptom</th><th>Cause and fix</th></tr></thead>
+      <tbody>
+        <tr><td><code>cannot load the DLL</code></td>
+          <td>A dependent DLL is missing, or the DLL is for another system.
+            Build a 64-bit DLL with the same compiler family.</td></tr>
+        <tr><td><code>not an editor plugin</code></td>
+          <td>No version 1 and no version 2 entry points. Check
+            <code>F2_PLUGIN_EXPORTS</code> and the C linkage.</td></tr>
+        <tr><td><code>the plugin implements no plugin interface</code></td>
+          <td>The class does not inherit a v2 interface.</td></tr>
+        <tr><td><code>API version N, this editor needs 2</code></td>
+          <td>The header and the editor do not match. Copy the header from
+            the same VaultScript version.</td></tr>
+        <tr><td><code>left the dialogue invalid, so all changes are rolled back</code></td>
+          <td>The run added a validation problem. Read the listed problems and
+            fix the plugin. The dialogue is safe.</td></tr>
+        <tr><td>The plugin does not appear in the menu</td>
+          <td>It is disabled, or it is not a transformer or workflow. Open
+            <em>Manage Plugins...</em>.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="versioning">
+  <h2>18. API version rules</h2>
+  <p>
+    <code>f2::kApiVersion</code> is 2. The editor checks the number before it
+    creates the plugin. A different number is reported as incompatible.
+  </p>
+  <p>
+    The version changes only for a change that breaks existing plugins.
+    A new optional method or a new category is not a breaking change.
+  </p>
+  <p>
+    Keep the plugin ID stable and increase the plugin version when the
+    behavior changes. The disabled list uses the ID.
+  </p>
+</section>
+
+<section id="abi">
+  <h2>19. Compiler, runtime and memory rules</h2>
+  <p>
+    The API passes C++ objects across the DLL border. This works only when the
+    plugin and the editor use the same compiler and the same C++ runtime. The
+    rules below are part of the contract. A plugin that breaks them can crash
+    the editor.
+  </p>
+  <ul>
+    <li>
+      <strong>Compiler.</strong> Use the same compiler as the editor: the
+      MinGW-w64 GCC 13.1 kit from Qt 6.12. Another GCC version can change the
+      layout of a standard library type and break the call.
+    </li>
+    <li>
+      <strong>C++ standard.</strong> Build with C++20, the standard of the
+      editor. Do not change the standard library settings of the plugin alone.
+    </li>
+    <li>
+      <strong>C++ runtime.</strong> Use the same runtime library as the editor,
+      which is the shared <code>libstdc++-6.dll</code> and
+      <code>libgcc_s_seh-1.dll</code> from the Qt kit. Do not build the plugin
+      with <code>-static-libstdc++</code> or <code>-static-libgcc</code> when
+      the editor uses the shared runtime. A string made by one runtime must not
+      be freed by the other.
+    </li>
+    <li>
+      <strong>Debug and Release.</strong> A Debug build of Qt and a Release
+      build of Qt do not mix. Build the plugin with the same Qt kit and the same
+      build type as the editor. Test the plugin with the Release build before
+      you publish it.
+    </li>
+    <li>
+      <strong>Memory ownership.</strong> An object that the editor passes to a
+      plugin belongs to the editor: the <code>DialogueDocument</code>, the
+      <code>ResultSink</code>, and their contents. Do not delete it, do not keep
+      the address after the call returns, and do not change it through a cast.
+      An object that the plugin returns by value belongs to the caller, which
+      frees it with the shared runtime.
+    </li>
+    <li>
+      <strong>Allocation and deallocation.</strong> The side that allocates the
+      memory also frees it. A plugin does not free memory that the editor made,
+      and the editor does not free memory that the plugin made, except through
+      the returned value objects. There is no <code>malloc</code> handoff in
+      this API.
+    </li>
+    <li>
+      <strong>Exceptions.</strong> Do not throw across the border. The editor
+      catches an exception from a plugin call and reports it as an error, and
+      the transaction is rolled back. The state of the plugin object after the
+      exception is not defined, so the user must reload the plugin. A
+      destructor must not throw.
+    </li>
+  </ul>
+  <div class="note">
+    <p class="note-title">A C interface is a possible later step</p>
+    <p>
+      A C interface with opaque handles would give stronger binary
+      compatibility, because it would not pass C++ objects across the border.
+      Version 2 does not need it. If a future change needs plugins from another
+      compiler, that is the change to make, as version 3 of the API.
+    </p>
+  </div>
+</section>
+
+</main>
+
+<footer class="page-foot">
+  <p>
+    VaultScript plugin API version 2.
+    Header <code>plugin/f2_plugin_api.h</code>.
+    Legacy reference: <a href="plugin-api-legacy.html">plugin-api-legacy.html</a>.
+    Examples: <code>examples/plugins</code>.
+  </p>
+</footer>
+
+</body>
+</html>

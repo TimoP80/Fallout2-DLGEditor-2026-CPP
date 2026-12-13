@@ -13,6 +13,34 @@ namespace Fallout2 {
 // Forward declarations
 class DialogueModel;
 
+//! \brief One skill check of a dialogue node
+/*!
+ * The Fan Made Fallout Dialogue Tool declares skill checks inside a node.
+ * A check is a small script procedure: the game rolls a skill and calls the
+ * success or the failure target. Player options that use `linkflags
+ * skill_check` link to the check name, not to a node.
+ */
+struct SkillCheck
+{
+    QString name;                 //!< Procedure name, e.g. "Wstr4_1_Intimidate"
+    int skillNumber{0};           //!< FMF skill number (1..18), 0 when not set
+    int difficultyModifier{0};    //!< Roll modifier, e.g. 5 or -5
+    QString successTarget;        //!< Node ID when the roll passes
+    QString failureTarget;        //!< Node ID when the roll fails
+
+    //! Serialize the check to JSON
+    QJsonObject toJson() const;
+
+    //! Read the check from JSON
+    static SkillCheck fromJson(const QJsonObject& json);
+
+    //! Fallout 2 SKILL_* name of the skill number; empty when unknown
+    static QString skillEnumName(int skillNumber);
+
+    //! Readable skill name, e.g. "Speech"; empty when unknown
+    static QString skillDisplayName(int skillNumber);
+};
+
 //! \brief One player response attached to a dialogue node
 /*!
  * A player option is the line the player can pick. It either jumps to
@@ -27,9 +55,17 @@ struct PlayerOption
         EndDialogue  //!< End the conversation
     };
 
+    //! How the NPC reacts to this line
+    enum class Reaction {
+        Good,     //!< GOption: the reaction goes up
+        Neutral,  //!< NOption: the reaction does not change
+        Bad       //!< BOption: the reaction goes down
+    };
+
     QString text;                                       //!< The player's line
     TargetType targetType{TargetType::EndDialogue};     //!< What happens on pick
     QString targetNodeId;                               //!< Target node (only for TargetType::Node)
+    Reaction reaction{Reaction::Neutral};               //!< Good, neutral or bad reaction
 
     //! Serialize the option to JSON
     QJsonObject toJson() const;
@@ -42,6 +78,12 @@ struct PlayerOption
 
     //! Parse a target type key; unknown keys become EndDialogue
     static TargetType targetTypeFromKey(const QString& key);
+
+    //! Stable string key used in JSON ("good", "neutral", "bad")
+    static QString reactionKey(Reaction reaction);
+
+    //! Parse a reaction key; unknown keys become Neutral
+    static Reaction reactionFromKey(const QString& key);
 };
 
 //! Abstract base class for all dialogue node types
@@ -97,6 +139,18 @@ public:
     //! Append one player option
     void addPlayerOption(const PlayerOption& option);
 
+    //! Skill checks declared for this node (may be empty)
+    const QVector<SkillCheck>& skillChecks() const;
+
+    //! Replace all skill checks
+    void setSkillChecks(const QVector<SkillCheck>& checks);
+
+    //! Append one skill check
+    void addSkillCheck(const SkillCheck& check);
+
+    //! True when a skill check with this name is on the node
+    bool hasSkillCheck(const QString& name) const;
+
     //! Remove the option at \p index; false when the index is out of range
     bool removePlayerOption(int index);
 
@@ -133,6 +187,7 @@ protected:
     QString m_dialogueText;
     QString m_comments;
     QVector<PlayerOption> m_playerOptions;
+    QVector<SkillCheck> m_skillChecks;
     QPointF m_position{-1, -1};
     DialogueModel* m_model{nullptr};
     bool m_unsavedChanges{false};

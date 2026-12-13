@@ -15,6 +15,7 @@ struct FmfImportResult
     QStringList warnings;   //!< Content that was changed or skipped
     int nodeCount{0};       //!< Nodes written to the model
     int optionCount{0};     //!< Player options written to the model
+    int floatNodeCount{0};  //!< Float nodes written to the model
 };
 
 //! \brief Reader for .fmf dialogue files

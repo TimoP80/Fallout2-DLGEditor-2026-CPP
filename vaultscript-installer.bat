@@ -1,8 +1,8 @@
 @echo off
 rem =============================================================================
-rem Installer build script for Fallout 2 Dialogue Editor (Qt6 C++ project)
+rem Installer build script for VaultScript (Qt6 C++ project)
 rem Builds the app, copies the Qt DLLs, and writes the Windows setup program.
-rem The setup program is written to build\Fallout2DialogueEditor-1.0.0-win64.exe
+rem The setup program is written to build\VaultScript-1.1.0-win64.exe
 rem =============================================================================
 setlocal
 
@@ -18,13 +18,13 @@ set "MINGW_DIR=C:/Qt/Tools/mingw1310_64/bin"
 set "NSIS_DIR=C:/Program Files (x86)/NSIS"
 
 if not exist "%QT_DIR%\lib\cmake\Qt6\Qt6Config.cmake" (
-    echo ERROR: Qt 6 not found in %QT_DIR%
+    echo ERROR: Qt 6 not found in "%QT_DIR%"
     echo Edit QT_DIR in this script to point at your Qt kit folder.
     goto :fail
 )
 
 if not exist "%NSIS_DIR%\makensis.exe" (
-    echo ERROR: NSIS not found in %NSIS_DIR%
+    echo ERROR: NSIS not found in "%NSIS_DIR%"
     echo Install NSIS from https://nsis.sourceforge.io/ or edit NSIS_DIR.
     goto :fail
 )
@@ -47,7 +47,7 @@ if errorlevel 1 goto :fail
 
 echo.
 echo Installer created:
-echo   %PROJECT_DIR%%BUILD_DIR%\Fallout2DialogueEditor-1.0.0-win64.exe
+echo   %PROJECT_DIR%%BUILD_DIR%\VaultScript-1.1.0-win64.exe
 echo.
 echo This setup program installs the app with its Qt DLLs, adds a Start Menu
 echo shortcut, and includes an uninstaller.

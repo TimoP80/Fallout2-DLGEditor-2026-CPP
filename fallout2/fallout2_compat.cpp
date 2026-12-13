@@ -1,5 +1,6 @@
 #include "fallout2/fallout2_compat.h"
 
+#include <QDateTime>
 #include <QDebug>
 #include <QFile>
 #include <QFileInfo>
@@ -21,6 +22,7 @@ struct ExportOption
     QString text;
     int msgId{0};
     PlayerOption::TargetType target{PlayerOption::TargetType::EndDialogue};
+    PlayerOption::Reaction reaction{PlayerOption::Reaction::Neutral};
     QString targetNodeId;
 };
 
@@ -29,21 +31,55 @@ struct ExportNode
 {
     QString nodeId;
     QString speaker;
+    QString notes;
     QString replyText;
     QString procName;
     int replyId{0};
     QVector<ExportOption> options;
 };
 
+//! One float message node in an export plan
+struct ExportFloat
+{
+    QString procName;
+    QString notes;
+    QStringList messages;
+    QVector<int> msgIds;
+};
+
+//! One skill check in an export plan
+struct ExportSkillCheck
+{
+    QString procName;
+    int skillNumber{0};
+    int difficultyModifier{0};
+    QString successProc;
+    QString failureProc;
+};
+
+//! Make text safe for a `//` comment line: every line gets its own prefix
+QString commentText(const QString& text)
+{
+    QString line = text;
+    line.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    line.replace(QChar('\r'), QChar('\n'));
+    line.replace(QStringLiteral("\n"), QStringLiteral("\n// "));
+    return line;
+}
+
 //! Everything the .msg and .ssl exports need, built the same way for both
 struct ExportPlan
 {
+    QVector<ExportFloat> floats;
     QVector<ExportNode> nodes;
+    QVector<ExportSkillCheck> skillChecks;
     QString entryProc;
     QStringList warnings;
 };
 
-QString sanitizeIdentifier(const QString& value)
+QString procedureForNode(const ExportPlan& plan, const QString& nodeId);
+
+QString sanitizeIdentifier(const QString& value, bool prefixDigitName = true)
 {
     QString result;
     for (const QChar& c : value) {
@@ -52,7 +88,7 @@ QString sanitizeIdentifier(const QString& value)
     if (result.isEmpty()) {
         result = QStringLiteral("Node");
     }
-    if (result.at(0).isDigit()) {
+    if (prefixDigitName && result.at(0).isDigit()) {
         result.prepend(QChar('N'));
     }
     return result;
@@ -73,13 +109,52 @@ ExportPlan buildExportPlan(DialogueModel* model)
         usedProcs.insert(name.toLower());
     }
 
+    // Skill check names become procedures too, so a node must not take one
+    for (const QSharedPointer<Node>& node : model->allNodes()) {
+        for (const SkillCheck& check : node->skillChecks()) {
+            if (!check.name.trimmed().isEmpty()) {
+                usedProcs.insert(sanitizeIdentifier(check.name).toLower());
+            }
+        }
+    }
+
     int nextId = 100;
+
+    // Float nodes come first: their message IDs and procedures are written first
+    for (const FloatNode& floatNode : model->floatNodes()) {
+        if (floatNode.messages.isEmpty()) {
+            plan.warnings << QString("Float node %1 has no messages; it is skipped.")
+                .arg(floatNode.name);
+            continue;
+        }
+        ExportFloat exportFloat;
+        exportFloat.notes = floatNode.notes;
+        exportFloat.messages = floatNode.messages;
+        const QString base = sanitizeIdentifier(floatNode.name);
+        exportFloat.procName = base;
+        int suffix = 2;
+        while (usedProcs.contains(exportFloat.procName.toLower())) {
+            exportFloat.procName = base + QChar('_') + QString::number(suffix++);
+        }
+        usedProcs.insert(exportFloat.procName.toLower());
+        for (int i = 0; i < floatNode.messages.size(); ++i) {
+            exportFloat.msgIds.append(nextId++);
+        }
+        plan.floats.append(exportFloat);
+    }
+
     for (const QSharedPointer<Node>& node : model->allNodes()) {
         ExportNode exportNode;
         exportNode.nodeId = node->id();
         exportNode.speaker = node->speaker();
+        exportNode.notes = node->comments();
 
-        const QString base = QStringLiteral("Node") + sanitizeIdentifier(node->id());
+        // A node ID keeps its name. The "Node" prefix makes a procedure name, also
+        // for IDs that start with a digit ("1" becomes "Node1").
+        const QString idPart = sanitizeIdentifier(node->id(), false);
+        const QString base = idPart.startsWith(QStringLiteral("Node"), Qt::CaseInsensitive)
+            ? idPart
+            : QStringLiteral("Node") + idPart;
         QString procName = base;
         int suffix = 2;
         while (usedProcs.contains(procName.toLower())) {
@@ -107,6 +182,7 @@ ExportPlan buildExportPlan(DialogueModel* model)
             exportOption.text = option.text;
             exportOption.msgId = nextId++;
             exportOption.target = option.targetType;
+            exportOption.reaction = option.reaction;
             exportOption.targetNodeId = option.targetNodeId;
             exportNode.options.append(exportOption);
         }
@@ -117,6 +193,33 @@ ExportPlan buildExportPlan(DialogueModel* model)
         }
 
         plan.nodes.append(exportNode);
+    }
+
+    // Skill checks point at nodes, so resolve their targets now that the nodes are known
+    for (const QSharedPointer<Node>& node : model->allNodes()) {
+        for (const SkillCheck& check : node->skillChecks()) {
+            if (check.name.trimmed().isEmpty()) {
+                plan.warnings << QString("Node %1 has a skill check without a name.").arg(node->id());
+                continue;
+            }
+            ExportSkillCheck exportCheck;
+            exportCheck.procName = sanitizeIdentifier(check.name);
+            exportCheck.skillNumber = check.skillNumber;
+            exportCheck.difficultyModifier = check.difficultyModifier;
+            exportCheck.successProc = procedureForNode(plan, check.successTarget);
+            exportCheck.failureProc = procedureForNode(plan, check.failureTarget);
+            if (exportCheck.successProc.isEmpty()) {
+                exportCheck.successProc = QStringLiteral("Node999");
+                plan.warnings << QString("Skill check %1 has a missing success node %2; Node999 is used.")
+                    .arg(exportCheck.procName, check.successTarget);
+            }
+            if (exportCheck.failureProc.isEmpty()) {
+                exportCheck.failureProc = QStringLiteral("Node999");
+                plan.warnings << QString("Skill check %1 has a missing failure node %2; Node999 is used.")
+                    .arg(exportCheck.procName, check.failureTarget);
+            }
+            plan.skillChecks.append(exportCheck);
+        }
     }
 
     // The entry node is the first node that no option points at
@@ -147,6 +250,17 @@ QString procedureForNode(const ExportPlan& plan, const QString& nodeId)
     for (const ExportNode& node : plan.nodes) {
         if (node.nodeId == nodeId) {
             return node.procName;
+        }
+    }
+    return QString();
+}
+
+//! Procedure of a skill check, or an empty string when the name is unknown
+QString procedureForSkillCheck(const ExportPlan& plan, const QString& name)
+{
+    for (const ExportSkillCheck& check : plan.skillChecks) {
+        if (check.procName.compare(name, Qt::CaseInsensitive) == 0) {
+            return check.procName;
         }
     }
     return QString();
@@ -187,6 +301,16 @@ Fallout2Compat::Fallout2Compat(QObject* parent)
 
 Fallout2Compat::~Fallout2Compat()
 {
+}
+
+void Fallout2Compat::setHeadersPath(const QString& path)
+{
+    m_headersPath = path;
+}
+
+QString Fallout2Compat::headersPath() const
+{
+    return m_headersPath;
 }
 
 //! \brief Parse a Fallout 2 .msg message file
@@ -426,7 +550,7 @@ ExportResult Fallout2Compat::exportMsg(DialogueModel* model, const QString& file
     result.warnings = plan.warnings;
 
     QString content;
-    content += "# Fallout 2 dialogue text. Generated by the Fallout 2 Dialogue Editor.\n";
+    content += "# Fallout 2 dialogue text. Generated by VaultScript.\n";
     content += "# Format: {message id}{audio file}{text}\n\n";
 
     auto addEntry = [&](int msgId, const QString& text, const QString& source) {
@@ -439,6 +563,14 @@ ExportResult Fallout2Compat::exportMsg(DialogueModel* model, const QString& file
         content += QString("{%1}{}{%2}\n").arg(msgId).arg(line);
         ++result.entriesWritten;
     };
+
+    for (const ExportFloat& floatNode : plan.floats) {
+        const int count = qMin(floatNode.messages.size(), floatNode.msgIds.size());
+        for (int i = 0; i < count; ++i) {
+            addEntry(floatNode.msgIds.at(i), floatNode.messages.at(i),
+                     "Float " + floatNode.procName);
+        }
+    }
 
     for (const ExportNode& node : plan.nodes) {
         if (node.replyId > 0) {
@@ -481,52 +613,105 @@ ExportResult Fallout2Compat::exportSsl(DialogueModel* model, const QString& file
     const ExportPlan plan = buildExportPlan(model);
     result.warnings = plan.warnings;
 
+    // The FMF Dialogue Tool template holds the script frame: headers, variables,
+    // the standard procedures, Node998 and Node999.
+    QFile templateFile(QStringLiteral(":/app/templates/basic_dialogue.ssl"));
+    if (!templateFile.open(QFile::ReadOnly | QFile::Text)) {
+        result.error = QStringLiteral(
+            "The script template basic_dialogue.ssl is missing from the program resources.");
+        return result;
+    }
+    QString content = QString::fromUtf8(templateFile.readAll());
+    templateFile.close();
+
     const QString baseName = QFileInfo(filePath).completeBaseName();
     QString scriptName = sanitizeIdentifier(baseName).toUpper();
     if (scriptName.isEmpty()) {
         scriptName = QStringLiteral("DIALOG");
     }
-    const QString defineName = "SCRIPT_" + scriptName;
 
-    QString content;
-    content += "/*\n";
-    content += " * Fallout 2 dialogue script. Generated by the Fallout 2 Dialogue Editor.\n";
-    content += QString(" * Text file: %1.msg (both files must have the same name).\n").arg(baseName);
-    content += " * Compile this file with the Fallout 2 script compiler.\n";
-    content += " */\n\n";
-    content += "#include \"..\\headers\\define.h\"\n";
-    content += QString("#define NAME %1\n").arg(defineName);
-    content += "#include \"..\\headers\\command.h\"\n\n";
-
-    content += "procedure start;\n";
-    content += "procedure talk_p_proc;\n";
+    // The NPC name comes from the speaker of the entry node
+    QString npcName;
     for (const ExportNode& node : plan.nodes) {
-        content += QString("procedure %1;\n").arg(node.procName);
+        if (!plan.entryProc.isEmpty() && node.procName == plan.entryProc) {
+            npcName = node.speaker.trimmed();
+            break;
+        }
     }
-    content += "procedure Node998; /* combat */\n";
-    content += "procedure Node999; /* end dialogue */\n\n";
-
-    content += "procedure start begin\nend\n\n";
-
-    content += "procedure talk_p_proc begin\n";
-    content += "    start_gdialog(NAME, self_obj, 4, -1, -1);\n";
-    content += "    gsay_start;\n";
-    if (!plan.entryProc.isEmpty()) {
-        content += QString("    call %1;\n").arg(plan.entryProc);
+    if (npcName.isEmpty()) {
+        npcName = baseName;
     }
-    content += "    gsay_end;\n";
-    content += "    end_dialogue;\n";
-    content += "end\n\n";
+
+    QString nodeHeaders;
+    for (const ExportFloat& floatNode : plan.floats) {
+        nodeHeaders += QStringLiteral("procedure %1;\n").arg(floatNode.procName);
+    }
+    for (const ExportNode& node : plan.nodes) {
+        nodeHeaders += QStringLiteral("procedure %1;\n").arg(node.procName);
+    }
+
+    QString skillCheckHeaders;
+    QString skillCheckProcs;
+    for (const ExportSkillCheck& check : plan.skillChecks) {
+        skillCheckHeaders += QStringLiteral("procedure %1;\n").arg(check.procName);
+
+        QString skillName = SkillCheck::skillEnumName(check.skillNumber);
+        if (skillName.isEmpty()) {
+            skillName = QStringLiteral("SKILL_CONVERSANT");
+            result.warnings << QString("Skill check %1 has unknown skill number %2; SKILL_CONVERSANT is used.")
+                .arg(check.procName).arg(check.skillNumber);
+        }
+        skillCheckProcs += QStringLiteral("procedure %1 begin\n").arg(check.procName);
+        skillCheckProcs += QStringLiteral("variable roll_temp;\n");
+        skillCheckProcs += QStringLiteral("roll_temp := roll_vs_skill(dude_obj, %1, %2);\n")
+            .arg(skillName).arg(check.difficultyModifier);
+        skillCheckProcs += QStringLiteral(
+            "if is_success(roll_temp) then\nbegin\ncall %1;\nend \nelse begin \ncall %2;\n end \nend\n\n")
+            .arg(check.successProc, check.failureProc);
+    }
+
+    // The last argument of the option calls is the reaction strength. The
+    // editor has no field for it, so the neutral value of the FMF tool is used.
+    const int reactionValue = 4;
+
+    QString headersPath = m_headersPath.trimmed();
+    if (headersPath.isEmpty()) {
+        headersPath = QStringLiteral("..\\headers");
+    }
+    headersPath.replace(QChar('/'), QChar('\\'));
+    while (headersPath.endsWith(QChar('\\'))) {
+        headersPath.chop(1);
+    }
+
+    QString nodeProcs;
+    for (const ExportFloat& floatNode : plan.floats) {
+        if (!floatNode.notes.trimmed().isEmpty()) {
+            nodeProcs += QStringLiteral("// Node %1\n//\n// Notes:\n//\n").arg(floatNode.procName);
+            nodeProcs += QStringLiteral("// %1\n\n").arg(commentText(floatNode.notes.trimmed()));
+        }
+        nodeProcs += QStringLiteral("procedure %1\nbegin\n").arg(floatNode.procName);
+        nodeProcs += QStringLiteral("floater_rand(%1,%2);\n")
+            .arg(floatNode.msgIds.first()).arg(floatNode.msgIds.last());
+        nodeProcs += QStringLiteral("end\n\n");
+    }
 
     for (const ExportNode& node : plan.nodes) {
-        const QString comment = node.speaker.isEmpty()
-            ? QString("Node %1").arg(node.nodeId)
-            : QString("Node %1 - %2").arg(node.nodeId, node.speaker);
-        content += QString("/* %1 */\n").arg(comment);
-        content += QString("procedure %1 begin\n").arg(node.procName);
+        if (!node.notes.trimmed().isEmpty()) {
+            nodeProcs += QStringLiteral("// Node %1\n//\n// Notes:\n//\n").arg(node.nodeId);
+            nodeProcs += QStringLiteral("// %1\n\n").arg(commentText(node.notes.trimmed()));
+        }
+
+        nodeProcs += QStringLiteral("procedure %1\nbegin\n").arg(node.procName);
+        nodeProcs += QStringLiteral("debug_msg(\"Current node == %1\");\n").arg(node.procName);
 
         if (node.replyId > 0) {
-            content += QString("    gsay_reply(NAME, %1);\n").arg(node.replyId);
+            // A node without options ends the dialogue, so the FMF template uses
+            // NMessage for it. Reply goes with the option calls below.
+            const QString function = node.options.isEmpty() ? QStringLiteral("NMessage")
+                                                            : QStringLiteral("Reply");
+            nodeProcs += QStringLiteral("//  [%1] \"%2\"\n")
+                .arg(node.replyId).arg(commentText(node.replyText.simplified()));
+            nodeProcs += QStringLiteral("%1(%2);\n").arg(function).arg(node.replyId);
         }
 
         for (const ExportOption& option : node.options) {
@@ -534,6 +719,10 @@ ExportResult Fallout2Compat::exportSsl(DialogueModel* model, const QString& file
             switch (option.target) {
             case PlayerOption::TargetType::Node: {
                 target = procedureForNode(plan, option.targetNodeId);
+                if (target.isEmpty()) {
+                    // A skill check is a valid target: the check calls the outcome nodes
+                    target = procedureForSkillCheck(plan, option.targetNodeId);
+                }
                 if (target.isEmpty()) {
                     target = QStringLiteral("Node999");
                     result.warnings << QString("Node %1 option %2 points to missing node %3; Node999 is used.")
@@ -548,20 +737,52 @@ ExportResult Fallout2Compat::exportSsl(DialogueModel* model, const QString& file
                 target = QStringLiteral("Node999");
                 break;
             }
-            content += QString("    gsay_option(NAME, %1, %2, NEUTRAL_REACTION);\n")
-                .arg(option.msgId).arg(target);
+            QString function = QStringLiteral("NOption");
+            switch (option.reaction) {
+            case PlayerOption::Reaction::Good:
+                function = QStringLiteral("GOption");
+                break;
+            case PlayerOption::Reaction::Bad:
+                function = QStringLiteral("BOption");
+                break;
+            case PlayerOption::Reaction::Neutral:
+                break;
+            }
+            nodeProcs += QStringLiteral("//  [%1] \"%2\"\n")
+                .arg(option.msgId).arg(commentText(option.text.simplified()));
+            nodeProcs += QStringLiteral("%1(%2,%3,%4);\n")
+                .arg(function).arg(option.msgId).arg(target).arg(reactionValue);
         }
 
-        content += "end\n\n";
+        nodeProcs += QStringLiteral("end\n\n");
         ++result.entriesWritten;
     }
 
-    content += "procedure Node998 begin\n";
-    content += "    /* This node always starts combat. Add the combat code for this NPC here. */\n";
-    content += "end\n\n";
-    content += "procedure Node999 begin\n";
-    content += "    /* This node always ends the dialogue. */\n";
-    content += "end\n";
+    QString talkProcCode;
+    if (!plan.entryProc.isEmpty()) {
+        talkProcCode += QStringLiteral("       start_gdialog(NAME,self_obj,4,-1,-1);\n");
+        talkProcCode += QStringLiteral("       gSay_Start;\n");
+        talkProcCode += QStringLiteral("       call %1;\n").arg(plan.entryProc);
+        talkProcCode += QStringLiteral("       gSay_End;\n");
+        talkProcCode += QStringLiteral("       end_dialogue;\n");
+    }
+
+    content.replace(QStringLiteral("##SKILLCHECKHEADERS##"), skillCheckHeaders);
+    content.replace(QStringLiteral("##CUSTOMPROCHEADERS##"), QString());
+    content.replace(QStringLiteral("##SKILLCHECKPROCS##"), skillCheckProcs);
+    content.replace(QStringLiteral("##CUSTOMPROCS##"), QString());
+    content.replace(QStringLiteral("##VARIABLES##"), QString());
+    content.replace(QStringLiteral("##LOCALVARDEBUG##"), QString());
+    content.replace(QStringLiteral("##NODEHEADERS##"), nodeHeaders);
+    content.replace(QStringLiteral("##NODEPROCS##"), nodeProcs);
+    content.replace(QStringLiteral("##TALKPROCCODE##"), talkProcCode);
+    content.replace(QStringLiteral("##SCRNUM##"), scriptName);
+    content.replace(QStringLiteral("##NAME##"), npcName);
+    content.replace(QStringLiteral("##HEADERS_PATH##"), headersPath);
+    content.replace(QStringLiteral("##LOCATION##"), QString());
+    content.replace(QStringLiteral("##DESCRIPTION##"), QString());
+    content.replace(QStringLiteral("##CREATIONDATE##"),
+        QDateTime::currentDateTime().toString(QStringLiteral("d.M.yyyy h.mm.ss")));
 
     QString error;
     if (!writeExportFile(filePath, content, error)) {
