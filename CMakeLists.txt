@@ -29,7 +29,13 @@ add_executable(${PROJECT_NAME}
     validation/validator.cpp
     storage/project_storage.cpp
     tests/test_dialogue_model.cpp
+    resources/app.qrc
 )
+
+# Windows icon for the exe (Explorer, task bar)
+if(WIN32)
+    target_sources(${PROJECT_NAME} PRIVATE app/app.rc)
+endif()
 
 # Source tree root on the include path (sources use paths like "core/model/node.h")
 target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -81,6 +87,9 @@ if(WIN32)
     set(CPACK_NSIS_INSTALL_ROOT "$PROGRAMFILES64")
     set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)
     set(CPACK_NSIS_MODIFY_PATH OFF)
+    set(CPACK_NSIS_MUI_ICON "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/app.ico")
+    set(CPACK_NSIS_MUI_UNIICON "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/app.ico")
+    set(CPACK_PACKAGE_ICON "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/app.ico")
 else()
     set(CPACK_GENERATOR "ZIP")
 endif()
