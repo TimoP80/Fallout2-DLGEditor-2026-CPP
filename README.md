@@ -1,4 +1,6 @@
-# Fallout 2 Dialogue Editor
+# VaultScript - Fallout 2 Dialogue & Scripting Toolkit
+
+<img width="1344" height="756" alt="Gemini_Generated_Image_qgv6gaqgv6gaqgv6" src="https://github.com/user-attachments/assets/05782887-6e65-46a7-8a8f-a74fb1bfbe08" />
 
 A Windows desktop editor for Fallout 2 dialogue trees. It is written in C++20 with Qt 6.
 
